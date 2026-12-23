@@ -12,7 +12,7 @@ ap.add_argument("--spp", type=int, default=10); ap.add_argument("--clay", action
 ap.add_argument("--threads", type=int, default=2); ap.add_argument("--cols", type=int, default=4)
 ap.add_argument("--bg", default="0.05,0.055,0.07")
 # shots may start with '-' (negative azimuth): use = 325 instead
-a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
+a = ap.parse_intermixed_args(sys.argv[sys.argv.index("--") + 1:])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=os.path.abspath(a.glb))
 ms = [o for o in bpy.data.objects if o.type == "MESH"]
@@ -69,4 +69,4 @@ sheet = np.zeros((R * tiles[0].shape[0], C * tiles[0].shape[1], 4), np.float32);
 for i, t in enumerate(tiles):
     r, q = divmod(i, C); sheet[r * t.shape[0]:(r + 1) * t.shape[0], q * t.shape[1]:(q + 1) * t.shape[1]] = t
 o = bpy.data.images.new("s", sheet.shape[1], sheet.shape[0]); o.pixels.foreach_set(sheet[::-1].ravel())
-o.filepath_raw = os.path.abspath(a.out); o.file_format = "PNG"; o.save()
+out = os.path.abspath(a.out); o.filepath_raw = out + ".part"; o.file_format = "PNG"; o.save(); os.replace(out + ".part", out)  # never leave a truncated sheet

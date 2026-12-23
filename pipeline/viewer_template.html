@@ -1,1612 +1,982 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Spider-Verse 3D PBR Studio Viewer</title>
-  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
-  <style>
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: var(--background);
-      color: var(--foreground);
-      -webkit-font-smoothing: antialiased;
-      user-select: none;
-    }
-    #stage-canvas {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-      touch-action: none;
-      cursor: grab;
-    }
-    #stage-canvas:active { cursor: grabbing; }
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Spider-Verse 3D Viewer</title>
+<meta name="description" content="Nine textured Spider-Verse characters in an interactive WebGL2 viewer.">
+<meta name="theme-color" content="#0d0f16">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c41f33'/%3E%3Cg stroke='%23fff' stroke-width='2' fill='none' stroke-linecap='round'%3E%3Cpath d='M13 13 7 7M13 16H5M13 19l-6 6M19 13l6-6M19 16h8M19 19l6 6'/%3E%3C/g%3E%3Cellipse cx='16' cy='16' rx='3.6' ry='5.6' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0d0f16;
+  --card: #151823;
+  --fg: #eef0f6;
+  --muted: #a3a9ba;
+  --line: rgba(255, 255, 255, .10);
+  --hover: rgba(255, 255, 255, .08);
+  --primary: #c41f33;
+  --primary-fg: #fff;
+  --side: 232px;
+  --gap: 12px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#stage:active { cursor: grabbing; }
+#stage:focus-visible { outline-offset: -3px; }
+.glass { background: rgba(18, 21, 31, .84); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid var(--line); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px; color: var(--muted); flex-shrink: 0; }
+.icon-btn:hover { background: var(--hover); color: var(--fg); }
 
-    .glass-panel {
-      background: color-mix(in srgb, var(--card) 86%, transparent);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid var(--border);
-    }
+/* roster */
+#roster { position: fixed; inset: 0 auto 0 0; width: var(--side); z-index: 20; display: flex; flex-direction: column; border-width: 0 1px 0 0; transition: transform .22s cubic-bezier(.22, 1, .36, 1), visibility .22s; }
+#roster header { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 12px 16px; border-bottom: 1px solid var(--line); }
+#roster h1 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.25; }
+#roster header p { margin: 1px 0 0; font-size: 12px; color: var(--muted); }
+#list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 3px; scrollbar-width: thin; scrollbar-color: #394055 transparent; }
+.who { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border-radius: 9px; border: 1px solid transparent; text-align: left; }
+.who:hover { background: var(--hover); }
+.who.is-active { background: color-mix(in srgb, var(--primary) 24%, transparent); border-color: color-mix(in srgb, var(--primary) 75%, #fff 10%); }
+.who canvas { width: 38px; height: 46px; border-radius: 6px; background: #1a1d28; flex-shrink: 0; }
+.who span { min-width: 0; flex: 1; }
+.who b { display: block; font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+kbd { font: 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .09); color: var(--muted); }
+#roster footer { padding: 10px 16px 12px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.75; color: var(--muted); }
+#reopen { position: fixed; top: var(--gap); left: var(--gap); z-index: 22; display: none; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 9px; font-size: 13px; font-weight: 500; }
+body.collapsed #roster { transform: translateX(-100%); visibility: hidden; }
+body.collapsed #reopen { display: inline-flex; }
 
-    .roster-sidebar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      bottom: 0;
-      width: 224px;
-      z-index: 20;
-      display: flex;
-      flex-direction: column;
-      border-right: 1px solid var(--border);
-      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    body.roster-collapsed .roster-sidebar {
-      transform: translateX(-224px);
-    }
+/* title card */
+#info { position: fixed; top: var(--gap); left: calc(var(--side) + var(--gap)); z-index: 14; pointer-events: none; width: max-content; max-width: min(296px, calc(100vw - var(--side) - 220px)); padding: 10px 14px 11px; border-radius: 11px; transition: left .22s cubic-bezier(.22, 1, .36, 1); }
+#info h2 { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.25; }
+#info p { margin: 3px 0 0; font-size: 13px; color: #c9cdd9; }
+#info .stats { margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+body.collapsed #info { left: 116px; }
 
-    .roster-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      scrollbar-width: thin;
-    }
+/* reference art */
+#ref { position: fixed; top: var(--gap); right: var(--gap); width: 172px; z-index: 16; border-radius: 11px; overflow: hidden; transition: width .2s ease, opacity .16s ease, visibility .16s; }
+#ref header { white-space: nowrap; display: flex; align-items: center; justify-content: space-between; padding: 3px 4px 3px 12px; font-size: 12px; font-weight: 500; color: var(--muted); }
+#ref-zoom { display: block; width: 100%; padding: 0 7px 7px; cursor: zoom-in; }
+#ref-art { display: block; width: 100%; height: auto; border-radius: 6px; }
+#ref.is-large { width: min(330px, 42vw); }
+#ref.is-large #ref-zoom { cursor: zoom-out; }
+body.no-ref #ref { opacity: 0; visibility: hidden; }
 
-    .roster-item {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      padding: 6px 8px;
-      border-radius: 8px;
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--foreground);
-      text-align: left;
-      cursor: pointer;
-      transition: background 130ms ease, border-color 130ms ease;
-    }
-    .roster-item:hover {
-      background: color-mix(in srgb, var(--foreground) 7%, transparent);
-    }
-    .roster-item.is-active {
-      background: color-mix(in srgb, var(--primary) 16%, transparent);
-      border-color: color-mix(in srgb, var(--primary) 42%, transparent);
-    }
-    .thumb-cv {
-      width: 34px;
-      height: 42px;
-      flex-shrink: 0;
-      border-radius: 5px;
-      border: 1px solid var(--card-border);
-      background: #1a1d24;
-      display: block;
-    }
+/* toolbar */
+#dock { position: fixed; bottom: var(--gap); left: calc(var(--side) + (100vw - var(--side)) / 2); transform: translateX(-50%); z-index: 22; transition: left .22s cubic-bezier(.22, 1, .36, 1); }
+body.collapsed #dock { left: 50%; }
+.toolbar { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px; border-radius: 13px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
+.group { display: flex; gap: 2px; align-items: center; }
+.group + .group, .more { position: relative; }
+.toolbar > * + *::before { content: ""; position: absolute; left: -5px; top: 7px; bottom: 7px; width: 1px; background: var(--line); }
+.more { display: flex; gap: 10px; }
+.more > * + *::before { content: ""; position: absolute; left: -5px; top: 7px; bottom: 7px; width: 1px; background: var(--line); }
+.tool-btn { height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; transition: background-color .12s ease, color .12s ease; }
+.tool-btn:hover { background-color: var(--hover); color: var(--fg); }
+.tool-btn[aria-pressed="true"] { background-color: rgba(255, 255, 255, .16); color: var(--fg); }
+.tool-btn.is-active { background-color: var(--primary) !important; color: var(--primary-fg); }
+.exposure { display: flex; align-items: center; gap: 7px; padding: 0 6px 0 4px; font-size: 13px; color: var(--muted); }
+.exposure input { width: 76px; accent-color: var(--primary); cursor: pointer; }
+.exposure output { min-width: 28px; text-align: right; color: var(--fg); font-variant-numeric: tabular-nums; }
+#btn-more { display: none; }
 
-    .roster-reopen {
-      position: fixed;
-      top: 12px;
-      left: 12px;
-      z-index: 22;
-      display: none;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 10px;
-      border-radius: 8px;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--foreground);
-      cursor: pointer;
-    }
-    body.roster-collapsed .roster-reopen { display: inline-flex; }
+#strip { display: none; }
+#loading, #error { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; padding: 9px 16px; border-radius: 999px; font-size: 13px; opacity: 0; visibility: hidden; transition: opacity .15s ease; }
+#loading.on, #error.on { opacity: 1; visibility: visible; }
+#error { background: #8f1723; border-radius: 10px; width: max-content; max-width: calc(100vw - 32px); }
 
-    .stage-header {
-      position: fixed;
-      top: 12px;
-      left: 238px;
-      z-index: 14;
-      pointer-events: none;
-      max-width: min(440px, calc(100vw - 440px));
-      padding: 8px 12px;
-      border-radius: 10px;
-      transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1), max-width 220ms ease;
-    }
-    body.roster-collapsed .stage-header {
-      left: 104px;
-      max-width: min(440px, calc(100vw - 300px));
-    }
-    body.ref-hidden .stage-header {
-      max-width: min(460px, calc(100vw - 260px));
-    }
-
-    .ref-panel {
-      position: fixed;
-      top: 12px;
-      right: 12px;
-      width: 164px;
-      z-index: 16;
-      border-radius: 10px;
-      overflow: hidden;
-      transition: opacity 160ms ease, transform 180ms ease;
-    }
-    body.ref-hidden .ref-panel {
-      opacity: 0;
-      pointer-events: none;
-      transform: translateY(-6px);
-    }
-    #ref-canvas {
-      width: 100%;
-      height: auto;
-      max-height: 248px;
-      display: block;
-      border-radius: 6px;
-      object-fit: contain;
-    }
-
-    .meta-strip {
-      position: fixed;
-      bottom: 68px;
-      left: 238px;
-      z-index: 12;
-      pointer-events: none;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
-      line-height: 1.35;
-      color: var(--muted-foreground);
-      padding: 4px 8px;
-      border-radius: 6px;
-      background: color-mix(in srgb, var(--card) 72%, transparent);
-      border: 1px solid var(--card-border);
-      transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    body.roster-collapsed .meta-strip { left: 12px; }
-
-    .toolbar-wrap {
-      position: fixed;
-      bottom: 12px;
-      left: calc(224px + (100vw - 224px) / 2);
-      transform: translateX(-50%);
-      z-index: 22;
-      max-width: calc(100vw - 244px);
-      transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1), max-width 220ms ease;
-    }
-    body.roster-collapsed .toolbar-wrap {
-      left: 50%;
-      max-width: calc(100vw - 24px);
-    }
-
-    .toolbar {
-      display: flex;
-      align-items: center;
-      flex-wrap: nowrap;
-      gap: 4px;
-      padding: 5px 7px;
-      border-radius: 12px;
-      overflow-x: auto;
-      scrollbar-width: none;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-    }
-    .toolbar::-webkit-scrollbar { display: none; }
-
-    .tool-sep {
-      width: 1px;
-      height: 20px;
-      background: var(--border);
-      margin: 0 2px;
-      flex-shrink: 0;
-    }
-
-    .tool-btn {
-      padding: 5px 8px;
-      border-radius: 7px;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--muted-foreground);
-      background: transparent;
-      border: 0;
-      white-space: nowrap;
-      cursor: pointer;
-      flex-shrink: 0;
-      transition: background 120ms ease, color 120ms ease;
-    }
-    .tool-btn:hover {
-      background: color-mix(in srgb, var(--foreground) 9%, transparent);
-      color: var(--foreground);
-    }
-    .tool-btn.is-active {
-      background: var(--primary);
-      color: var(--primary-foreground);
-    }
-    .tool-btn.is-toggle-on {
-      background: color-mix(in srgb, var(--foreground) 15%, transparent);
-      color: var(--foreground);
-    }
-    .tool-btn.is-compare-on {
-      background: #d99b26;
-      color: #14161a;
-      font-weight: 600;
-    }
-    .tool-btn.hidden { display: none; }
-
-    .badge-fix {
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-      padding: 1px 5px;
-      border-radius: 4px;
-      background: rgba(217, 155, 38, 0.22);
-      color: #f3c86b;
-      border: 1px solid rgba(217, 155, 38, 0.4);
-      flex-shrink: 0;
-    }
-    .mode-chip {
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      padding: 2px 6px;
-      border-radius: 999px;
-      background: color-mix(in srgb, var(--foreground) 10%, transparent);
-      color: var(--muted-foreground);
-      border: 1px solid var(--card-border);
-      flex-shrink: 0;
-    }
-    .mode-chip.is-raw {
-      background: rgba(217, 155, 38, 0.2);
-      color: #f3c86b;
-      border-color: rgba(217, 155, 38, 0.4);
-    }
-
-    .exposure-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 0 4px;
-      font-size: 12px;
-      color: var(--muted-foreground);
-      flex-shrink: 0;
-    }
-    .exposure-wrap input[type="range"] {
-      width: 60px;
-      accent-color: var(--primary);
-      cursor: pointer;
-    }
-
-    .mobile-strip {
-      display: none;
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 24;
-      padding: 8px 10px;
-      gap: 6px;
-      overflow-x: auto;
-      white-space: nowrap;
-      border-bottom: 1px solid var(--border);
-      scrollbar-width: none;
-    }
-    .mobile-strip::-webkit-scrollbar { display: none; }
-    .mobile-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 5px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 500;
-      border: 1px solid var(--card-border);
-      background: color-mix(in srgb, var(--foreground) 6%, transparent);
-      color: var(--muted-foreground);
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-    .mobile-pill.is-active {
-      background: var(--primary);
-      color: var(--primary-foreground);
-      border-color: transparent;
-    }
-
-    .loading-pill {
-      position: fixed;
-      top: 14px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 30;
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      display: none;
-      align-items: center;
-      gap: 8px;
-      color: var(--foreground);
-    }
-    .loading-pill.is-visible { display: inline-flex; }
-
-    .error-banner {
-      position: fixed;
-      top: 64px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 35;
-      padding: 8px 14px;
-      border-radius: 8px;
-      background: #9e1c26;
-      color: #fff;
-      font-size: 12px;
-      display: none;
-      max-width: calc(100vw - 32px);
-    }
-    .error-banner.is-visible { display: block; }
-
-    .kbd-hint {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 10px;
-      padding: 1px 4px;
-      border-radius: 3px;
-      background: color-mix(in srgb, var(--foreground) 9%, transparent);
-      color: var(--muted-foreground);
-    }
-
-    @media (max-width: 920px) {
-      .meta-strip { display: none; }
-      .ref-panel { width: 136px; }
-      .stage-header { max-width: calc(100vw - 390px); }
-    }
-
-    @media (max-width: 639px) {
-      .roster-sidebar, .roster-reopen { display: none !important; }
-      .mobile-strip { display: flex; }
-      .stage-header {
-        top: 52px;
-        left: 10px !important;
-        max-width: calc(100vw - 20px) !important;
-        padding: 6px 10px;
-      }
-      .stage-note { display: none; }
-      .ref-panel {
-        top: 98px;
-        right: 10px;
-        width: 112px;
-      }
-      .toolbar-wrap {
-        left: 50% !important;
-        bottom: 10px;
-        max-width: calc(100vw - 16px) !important;
-      }
-    }
-  </style>
+@media (max-width: 1240px) {
+  .toolbar { flex-direction: column; gap: 4px; }
+  .toolbar > * + *::before { display: none; }
+}
+@media (max-width: 760px), (max-height: 480px) {
+  :root { --side: 0px; --gap: 10px; }
+  #roster, #reopen { display: none !important; }
+  #strip { position: fixed; inset: 0 0 auto 0; z-index: 24; display: flex; gap: 6px; padding: calc(8px + env(safe-area-inset-top)) 10px 8px; overflow-x: auto; border-width: 0 0 1px; scrollbar-width: none; }
+  #strip::-webkit-scrollbar { display: none; }
+  .pill { height: 38px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 500; white-space: nowrap; flex-shrink: 0; color: var(--muted); background: rgba(255, 255, 255, .07); }
+  .pill.is-active { background: var(--primary); color: var(--primary-fg); }
+  #info, body.collapsed #info { top: calc(62px + env(safe-area-inset-top)); left: 10px; max-width: calc(100vw - 20px); padding: 0; background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; text-shadow: 0 1px 6px rgba(0, 0, 0, .7); }
+  #info p:not(.stats) { display: none; }
+  #info .stats { margin-top: 1px; }
+  #ref { top: calc(64px + env(safe-area-inset-top)); right: 10px; width: 118px; }
+  #ref.is-large { width: 62vw; }
+  #dock, body.collapsed #dock { left: 0; right: 0; bottom: 0; transform: none; }
+  .toolbar { gap: 4px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border-radius: 0; border-width: 1px 0 0; box-shadow: none; }
+  .group { width: 100%; justify-content: center; }
+  .group .tool-btn { flex: 1 1 auto; }
+  .tool-btn { height: 40px; padding: 0 6px; }
+  .more { width: 100%; display: none; flex-direction: column; gap: 4px; }
+  .more > * + *::before { display: none; }
+  .open .more { display: flex; }
+  .exposure { height: 40px; padding: 0 8px; }
+  .exposure input { flex: 1; height: 40px; }
+  #btn-more { display: block; }
+}
+@media (max-height: 480px) {
+  #info, #ref { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
 </head>
 <body>
-  <canvas id="stage-canvas" aria-label="Interactive 3D character viewer"></canvas>
+<canvas id="stage" tabindex="0" aria-label="3D view. Drag to orbit, scroll or pinch to zoom."></canvas>
 
-  <!-- Desktop left roster -->
-  <aside id="roster-sidebar" class="roster-sidebar glass-panel" aria-label="Character roster">
-    <div class="flex items-start justify-between gap-2 px-3 py-3 border-b border-[var(--card-border)]">
-      <div class="min-w-0">
-        <div class="text-sm font-semibold leading-tight text-[var(--foreground)]">Spider-Verse Studio</div>
-        <div class="text-xs text-[var(--muted-foreground)] mt-0.5">9 PBR Models · Offline</div>
+<aside id="roster" class="glass" aria-label="Characters">
+  <header>
+    <div><h1>Spider-Verse 3D</h1><p>Nine textured characters</p></div>
+    <button id="btn-collapse" class="icon-btn" type="button" title="Hide list" aria-label="Hide character list"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+  </header>
+  <nav id="list" aria-label="Characters"></nav>
+  <footer>Drag to orbit, scroll to zoom,<br>right-drag to pan<br><kbd>1</kbd>–<kbd>9</kbd> pick · <kbd>Space</kbd> spin · <kbd>R</kbd> art</footer>
+</aside>
+<button id="reopen" class="glass" type="button"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>List</button>
+<nav id="strip" class="glass" aria-label="Characters"></nav>
+
+<section id="info" class="glass" aria-live="polite">
+  <h2 id="title"></h2>
+  <p id="note"></p>
+  <p id="stats" class="stats"></p>
+</section>
+
+<aside id="ref" class="glass" aria-label="Reference art">
+  <header>Reference<button id="btn-ref-close" class="icon-btn" type="button" title="Hide (R)" aria-label="Hide reference art"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+  <button id="ref-zoom" type="button" aria-label="Enlarge reference art"><canvas id="ref-art" width="3" height="4"></canvas></button>
+</aside>
+
+<div id="loading" class="glass" role="status">Loading…</div>
+<div id="error" role="alert"></div>
+
+<div id="dock">
+  <div class="toolbar glass" role="toolbar" aria-label="View controls">
+    <div class="group" role="group" aria-label="Camera">
+      <button class="tool-btn" type="button" data-cam="front">Front</button>
+      <button class="tool-btn" type="button" data-cam="threeQuarter">3/4</button>
+      <button class="tool-btn" type="button" data-cam="back">Back</button>
+      <button class="tool-btn" type="button" data-cam="face">Face</button>
+      <button class="tool-btn" type="button" data-cam="detail" id="cam-detail">Detail</button>
+      <button class="tool-btn" type="button" id="btn-more" aria-expanded="false" aria-controls="more">More</button>
+    </div>
+    <div class="more" id="more">
+      <div class="group" role="group" aria-label="Shading">
+        <button class="tool-btn" type="button" data-shade="pbr">Textured</button>
+        <button class="tool-btn" type="button" data-shade="clay">Clay</button>
+        <button class="tool-btn" type="button" data-shade="normals">Normals</button>
+        <button class="tool-btn" type="button" data-shade="wire">Wire</button>
       </div>
-      <button id="btn-collapse" type="button" title="Collapse roster" class="p-1 rounded hover:bg-black/10 text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8 10 12.5"/></svg>
-      </button>
-    </div>
-    <nav id="roster-list" class="roster-list" aria-label="Characters"></nav>
-    <div class="px-3 py-2.5 border-t border-[var(--card-border)] text-xs text-[var(--muted-foreground)] leading-relaxed">
-      Drag orbit · Scroll zoom · Right pan<br />
-      <span class="kbd-hint">1–9</span> switch · <span class="kbd-hint">Space</span> spin · <span class="kbd-hint">R</span> ref · <span class="kbd-hint">B</span> raw
-    </div>
-  </aside>
-
-  <button id="btn-reopen" type="button" class="roster-reopen glass-panel" aria-label="Show character roster">
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>
-    Roster
-  </button>
-
-  <!-- Mobile horizontal character strip -->
-  <nav id="mobile-strip" class="mobile-strip glass-panel" aria-label="Characters"></nav>
-
-  <!-- Active model badge -->
-  <section id="stage-header" class="stage-header glass-panel" aria-live="polite">
-    <div class="flex items-center gap-2 flex-wrap">
-      <span id="stage-title" class="text-sm font-semibold text-[var(--foreground)]">Miles Morales</span>
-      <span id="mode-chip" class="mode-chip">PBR</span>
-    </div>
-    <div id="stage-note" class="stage-note text-xs text-[var(--muted-foreground)] mt-0.5 leading-snug"></div>
-  </section>
-
-  <!-- Top-right reference artwork (rendered via canvas to stay CSP-safe) -->
-  <aside id="ref-panel" class="ref-panel glass-panel" aria-label="Reference artwork">
-    <div class="flex items-center justify-between px-2.5 py-1.5 border-b border-[var(--card-border)]">
-      <span class="text-xs font-medium text-[var(--muted-foreground)] uppercase tracking-wide">Ref</span>
-      <button id="btn-ref-close" type="button" title="Hide reference (R)" class="p-0.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-      </button>
-    </div>
-    <div class="p-1.5 flex items-center justify-center bg-[#181b22]">
-      <canvas id="ref-canvas" width="220" height="300"></canvas>
-    </div>
-  </aside>
-
-  <div id="meta-strip" class="meta-strip">
-    <div id="meta-file" class="font-medium text-[var(--foreground)]">miles_morales.glb</div>
-    <div id="meta-stats">Full GLB: 84,956 tris · 17.01 MB</div>
-  </div>
-
-  <div id="loading-pill" class="loading-pill glass-panel" role="status">
-    <span id="loading-text">Loading model…</span>
-  </div>
-  <div id="error-banner" class="error-banner" role="alert"></div>
-
-  <!-- Bottom floating studio toolbar -->
-  <div class="toolbar-wrap">
-    <div class="toolbar glass-panel" role="toolbar" aria-label="Studio controls">
-      <button id="cam-front" class="tool-btn is-active" type="button" data-cam="front">Front</button>
-      <button id="cam-threeq" class="tool-btn" type="button" data-cam="threeQuarter">3/4</button>
-      <button id="cam-back" class="tool-btn" type="button" data-cam="back">Back</button>
-      <button id="cam-closeup" class="tool-btn" type="button" data-cam="closeup">Closeup</button>
-      <button id="cam-waist" class="tool-btn hidden" type="button" data-cam="waist" title="Inspect repaired hand-waist and armpit clearance">Arm Fix</button>
-
-      <span class="tool-sep" aria-hidden="true"></span>
-
-      <button id="btn-spin" class="tool-btn is-toggle-on" type="button" aria-pressed="true" title="Toggle auto-spin (Space)">Spin</button>
-      <button id="btn-ref" class="tool-btn is-toggle-on" type="button" aria-pressed="true" title="Toggle reference artwork (R)">Ref</button>
-      <button id="btn-raw" class="tool-btn" type="button" aria-pressed="false" title="Toggle raw untextured comparison (B)">Compare Raw</button>
-
-      <span class="tool-sep" aria-hidden="true"></span>
-
-      <button id="shade-pbr" class="tool-btn is-active" type="button" data-shade="pbr">PBR</button>
-      <button id="shade-clay" class="tool-btn" type="button" data-shade="clay">Clay</button>
-      <button id="shade-normals" class="tool-btn" type="button" data-shade="normals">Normals</button>
-      <button id="shade-wire" class="tool-btn" type="button" data-shade="wire">Wire</button>
-
-      <span class="tool-sep" aria-hidden="true"></span>
-
-      <button id="light-studio" class="tool-btn is-active" type="button" data-light="studio">Studio</button>
-      <button id="light-dramatic" class="tool-btn" type="button" data-light="dramatic">Dramatic</button>
-      <button id="light-bright" class="tool-btn" type="button" data-light="bright">Bright</button>
-
-      <span class="tool-sep" aria-hidden="true"></span>
-
-      <label class="exposure-wrap" for="exposure-slider" title="Tone-mapping exposure">
-        <span>Exp</span>
-        <input id="exposure-slider" type="range" min="0.6" max="1.9" step="0.05" value="1.05" />
-        <span id="exposure-val" class="font-mono text-xs tabular-nums text-[var(--foreground)]" style="min-width:28px;text-align:right;">1.05</span>
-      </label>
+      <div class="group" role="group" aria-label="Lighting">
+        <button class="tool-btn" type="button" data-light="studio">Studio</button>
+        <button class="tool-btn" type="button" data-light="dramatic">Dramatic</button>
+        <button class="tool-btn" type="button" data-light="bright">Bright</button>
+      </div>
+      <div class="group" role="group" aria-label="Display">
+        <button class="tool-btn" type="button" id="btn-spin" title="Space">Spin</button>
+        <button class="tool-btn" type="button" id="btn-ref" title="R">Art</button>
+        <label class="exposure">Exposure <input id="exposure" type="range" min="0.5" max="2" step="0.05"><output id="exposure-val" for="exposure"></output></label>
+      </div>
     </div>
   </div>
+</div>
 
-  <script>
-    const CHARACTERS = /*__SPIDER_DATA__*/;
+<noscript><p style="position:fixed;inset:45% 0 auto;text-align:center">This viewer needs JavaScript and WebGL2.</p></noscript>
+<script type="application/json" id="data">/*__SPIDER_DATA__*/</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const CHARACTERS = JSON.parse($('data').textContent);
+const FOV = 30 * Math.PI / 180;
 
-    // Hide reference panel by default on narrow mobile screens
-    if (window.innerWidth < 640) {
-      document.body.classList.add('ref-hidden');
-      const br = document.getElementById('btn-ref');
-      if (br) { br.classList.remove('is-toggle-on'); br.setAttribute('aria-pressed', 'false'); }
-    }
-
-    // Minimal mat4 / vec3 helpers (column-major Float32Array)
-    const M4 = {
-      create() { const m = new Float32Array(16); m[0]=m[5]=m[10]=m[15]=1; return m; },
-      perspective(out, fovY, aspect, near, far) {
-        const f = 1.0 / Math.tan(fovY * 0.5);
-        const nf = 1.0 / (near - far);
-        out.fill(0);
-        out[0] = f / aspect;
-        out[5] = f;
-        out[10] = (far + near) * nf;
-        out[11] = -1;
-        out[14] = 2 * far * near * nf;
-        return out;
-      },
-      lookAt(out, eye, target, up) {
-        let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
-        let zl = Math.hypot(zx, zy, zz) || 1;
-        zx /= zl; zy /= zl; zz /= zl;
-        let xx = up[1]*zz - up[2]*zy, xy = up[2]*zx - up[0]*zz, xz = up[0]*zy - up[1]*zx;
-        let xl = Math.hypot(xx, xy, xz) || 1;
-        xx /= xl; xy /= xl; xz /= xl;
-        const yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
-        out[0]=xx; out[1]=yx; out[2]=zx; out[3]=0;
-        out[4]=xy; out[5]=yy; out[6]=zy; out[7]=0;
-        out[8]=xz; out[9]=yz; out[10]=zz; out[11]=0;
-        out[12]=-(xx*eye[0]+xy*eye[1]+xz*eye[2]);
-        out[13]=-(yx*eye[0]+yy*eye[1]+yz*eye[2]);
-        out[14]=-(zx*eye[0]+zy*eye[1]+zz*eye[2]);
-        out[15]=1;
-        return out;
-      },
-      multiply(out, a, b) {
-        const r = new Float32Array(16);
-        for (let i = 0; i < 4; i++) {
-          for (let j = 0; j < 4; j++) {
-            r[j*4+i] = a[i]*b[j*4] + a[4+i]*b[j*4+1] + a[8+i]*b[j*4+2] + a[12+i]*b[j*4+3];
-          }
-        }
-        out.set(r);
-        return out;
-      }
-    };
-
-    const LIGHTING = {
-      studio: {
-        bgTop: [0.105, 0.120, 0.156],
-        bgBot: [0.055, 0.062, 0.082],
-        envInt: 1.05,
-        hemiSky: [0.82, 0.88, 1.0],
-        hemiGnd: [0.12, 0.13, 0.17],
-        hemiInt: 0.45,
-        keyDir: [0.50, 0.62, 0.60],
-        keyCol: [1.0, 0.95, 0.89],
-        keyInt: 2.35,
-        fillDir: [-0.66, 0.36, 0.66],
-        fillCol: [0.70, 0.80, 1.0],
-        fillInt: 0.95,
-        rimDir: [-0.24, 0.56, -0.79],
-        rimCol: [0.84, 0.91, 1.0],
-        rimInt: 1.75,
-        exposure: 1.05,
-      },
-      dramatic: {
-        bgTop: [0.062, 0.070, 0.092],
-        bgBot: [0.025, 0.028, 0.038],
-        envInt: 0.60,
-        hemiSky: [0.55, 0.68, 1.0],
-        hemiGnd: [0.05, 0.06, 0.08],
-        hemiInt: 0.25,
-        keyDir: [0.68, 0.56, 0.46],
-        keyCol: [1.0, 0.88, 0.74],
-        keyInt: 3.15,
-        fillDir: [-0.74, 0.24, 0.62],
-        fillCol: [0.40, 0.56, 0.92],
-        fillInt: 0.50,
-        rimDir: [-0.36, 0.52, -0.77],
-        rimCol: [0.82, 0.90, 1.0],
-        rimInt: 2.65,
-        exposure: 1.12,
-      },
-      bright: {
-        bgTop: [0.22, 0.25, 0.31],
-        bgBot: [0.12, 0.14, 0.18],
-        envInt: 1.38,
-        hemiSky: [1.0, 1.0, 1.0],
-        hemiGnd: [0.28, 0.31, 0.37],
-        hemiInt: 0.78,
-        keyDir: [0.42, 0.72, 0.55],
-        keyCol: [1.0, 0.98, 0.95],
-        keyInt: 2.05,
-        fillDir: [-0.62, 0.48, 0.62],
-        fillCol: [0.90, 0.94, 1.0],
-        fillInt: 1.35,
-        rimDir: [0.18, 0.55, -0.81],
-        rimCol: [1.0, 1.0, 1.0],
-        rimInt: 1.25,
-        exposure: 1.0,
-      },
-    };
-
-    // GLSL Shaders
-    const BG_VS = `#version 300 es
-    out vec2 vUv;
-    void main() {
-      vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-      vUv = p;
-      gl_Position = vec4(p * 2.0 - 1.0, 0.9999, 1.0);
-    }`;
-
-    const BG_FS = `#version 300 es
-    precision mediump float;
-    in vec2 vUv;
-    uniform vec3 uTop;
-    uniform vec3 uBot;
-    uniform float uLightMode;
-    out vec4 fragColor;
-    void main() {
-      float d = length((vUv - vec2(0.52, 0.46)) * vec2(1.0, 1.2));
-      vec3 col = mix(uTop * 1.18, uBot, clamp(d * 1.05, 0.0, 1.0));
-      if (uLightMode > 0.5) {
-        col = mix(vec3(0.84, 0.86, 0.90), vec3(0.68, 0.71, 0.77), clamp(d * 0.95, 0.0, 1.0));
-      }
-      fragColor = vec4(col, 1.0);
-    }`;
-
-    const PED_VS = `#version 300 es
-    layout(location=0) in vec2 aPos;
-    uniform mat4 uVP;
-    uniform vec3 uCenter;
-    uniform float uRadius;
-    out vec2 vLocal;
-    void main() {
-      vLocal = aPos;
-      vec3 w = vec3(uCenter.x + aPos.x * uRadius, uCenter.y, uCenter.z + aPos.y * uRadius);
-      gl_Position = uVP * vec4(w, 1.0);
-    }`;
-
-    const PED_FS = `#version 300 es
-    precision mediump float;
-    in vec2 vLocal;
-    uniform float uLightMode;
-    out vec4 fragColor;
-    void main() {
-      float r = length(vLocal);
-      if (r > 1.0) discard;
-      float alpha = smoothstep(1.0, 0.25, r) * 0.52;
-      float contact = exp(-r * r * 14.0) * 0.58;
-      float ring1 = smoothstep(0.012, 0.0, abs(r - 0.60)) * 0.16;
-      float ring2 = smoothstep(0.010, 0.0, abs(r - 0.78)) * 0.09;
-      vec3 baseCol = uLightMode > 0.5 ? vec3(0.54, 0.58, 0.65) : vec3(0.14, 0.16, 0.20);
-      vec3 ringCol = uLightMode > 0.5 ? vec3(0.18, 0.20, 0.26) : vec3(0.85, 0.90, 1.0);
-      vec3 col = mix(baseCol, vec3(0.01, 0.012, 0.016), contact);
-      col = mix(col, ringCol, ring1 + ring2);
-      float outA = clamp(alpha * 0.68 + contact * 0.75 + ring1 + ring2, 0.0, 0.88);
-      fragColor = vec4(col, outA);
-    }`;
-
-    const PBR_VS = `#version 300 es
-    layout(location=0) in vec3 aPos;
-    layout(location=1) in vec3 aNorm;
-    layout(location=2) in vec2 aUv;
-    uniform mat4 uVP;
-    out vec3 vWorldPos;
-    out vec3 vNormal;
-    out vec2 vUv;
-    void main() {
-      vWorldPos = aPos;
-      vNormal = aNorm;
-      vUv = aUv;
-      gl_Position = uVP * vec4(aPos, 1.0);
-    }`;
-
-    const PBR_FS = `#version 300 es
-    precision highp float;
-    in vec3 vWorldPos;
-    in vec3 vNormal;
-    in vec2 vUv;
-
-    uniform vec3 uCamPos;
-    uniform sampler2D uAlbedo;
-    uniform sampler2D uNormal;
-    uniform sampler2D uORM;
-    uniform sampler2D uEmissive;
-    uniform int uHasEmissive;
-    uniform float uEmissiveStrength;
-    uniform int uShadeMode; // 0=PBR, 1=Clay, 2=Normals, 3=WireDepthOnly, 4=RawClay
-    uniform float uExposure;
-    uniform float uEnvInt;
-    uniform vec3 uHemiSky;
-    uniform vec3 uHemiGnd;
-    uniform float uHemiInt;
-    uniform vec3 uKeyDir;
-    uniform vec3 uKeyCol;
-    uniform float uKeyInt;
-    uniform vec3 uFillDir;
-    uniform vec3 uFillCol;
-    uniform float uFillInt;
-    uniform vec3 uRimDir;
-    uniform vec3 uRimCol;
-    uniform float uRimInt;
-
-    out vec4 fragColor;
-
-    const float PI = 3.14159265359;
-
-    vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 nTex) {
-      vec3 dp1 = dFdx(p);
-      vec3 dp2 = dFdy(p);
-      vec2 duv1 = dFdx(uv);
-      vec2 duv2 = dFdy(uv);
-      vec3 dp2perp = cross(dp2, N);
-      vec3 dp1perp = cross(N, dp1);
-      vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
-      vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-      float maxLen = max(dot(T, T), dot(B, B));
-      if (maxLen < 1e-10) return N;
-      float invmax = inversesqrt(maxLen);
-      mat3 TBN = mat3(T * invmax, B * invmax, N);
-      // Negate nMap.y for glTF top-down V vs Blender OpenGL +Y-up normal maps
-      vec3 nMap = nTex * 2.0 - 1.0;
-      nMap.y = -nMap.y;
-      return normalize(TBN * nMap);
-    }
-
-    float D_GGX(float NdotH, float rough) {
-      float a = rough * rough;
-      float a2 = a * a;
-      float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
-      return a2 / max(PI * d * d, 1e-6);
-    }
-
-    float G_SchlickGGX(float NdotV, float rough) {
-      float r = rough + 1.0;
-      float k = (r * r) / 8.0;
-      return NdotV / max(NdotV * (1.0 - k) + k, 1e-6);
-    }
-
-    float G_Smith(float NdotV, float NdotL, float rough) {
-      return G_SchlickGGX(NdotV, rough) * G_SchlickGGX(NdotL, rough);
-    }
-
-    vec3 F_Schlick(float cosTheta, vec3 F0) {
-      return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
-    }
-
-    vec3 envBRDFApprox(vec3 F0, float rough, float NdotV) {
-      vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
-      vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
-      vec4 r = rough * c0 + c1;
-      float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
-      vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
-      return F0 * AB.x + AB.y;
-    }
-
-    vec3 evalStudioEnv(vec3 R, float rough) {
-      float sh = mix(48.0, 1.8, rough * rough);
-      // Overhead diffused studio softbox
-      vec3 topBox = vec3(1.18, 1.20, 1.28) * pow(clamp(dot(R, normalize(vec3(0.0, 1.0, 0.12))), 0.0, 1.0), sh * 0.45);
-      // Warm right key panel
-      vec3 keyPanel = vec3(1.65, 1.50, 1.32) * pow(clamp(dot(R, normalize(vec3(0.76, 0.42, 0.50))), 0.0, 1.0), sh * 0.72);
-      // Cool left rim strip
-      vec3 coolStrip = vec3(0.78, 0.92, 1.28) * pow(clamp(dot(R, normalize(vec3(-0.84, 0.28, 0.44))), 0.0, 1.0), sh * 0.65);
-      // Rear rim glow panel
-      vec3 rimPanel = vec3(1.10, 1.22, 1.42) * pow(clamp(dot(R, normalize(vec3(-0.18, 0.36, -0.91))), 0.0, 1.0), sh * 0.55);
-      // Subtle studio cyclorama horizon + dark floor bounce
-      float up = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-      vec3 ambient = mix(vec3(0.07, 0.08, 0.10), vec3(0.32, 0.35, 0.42), smoothstep(0.35, 0.85, up));
-      float horizon = exp(-abs(R.y - 0.05) * mix(10.0, 2.0, rough)) * 0.28;
-      ambient += vec3(0.65, 0.72, 0.86) * horizon;
-      return (ambient + topBox * 0.65 + keyPanel * 0.85 + coolStrip * 0.78 + rimPanel * 0.68) * uEnvInt;
-    }
-
-    vec3 evalDirLight(vec3 L, vec3 lCol, float lInt, vec3 N, vec3 V, vec3 albedo, float rough, float metal, vec3 F0) {
-      vec3 H = normalize(V + L);
-      float NdotL = max(dot(N, L), 0.0);
-      if (NdotL <= 0.0) return vec3(0.0);
-      float NdotV = max(dot(N, V), 1e-4);
-      float NdotH = max(dot(N, H), 0.0);
-      float HdotV = max(dot(H, V), 0.0);
-      float D = D_GGX(NdotH, rough);
-      float G = G_Smith(NdotV, NdotL, rough);
-      vec3 F = F_Schlick(HdotV, F0);
-      vec3 spec = (D * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
-      vec3 kD = (1.0 - F) * (1.0 - metal);
-      vec3 diff = kD * albedo / PI;
-      return (diff + spec) * lCol * lInt * NdotL;
-    }
-
-    vec3 acesFilm(vec3 x) {
-      float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
-      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-    }
-
-    void main() {
-      if (uShadeMode == 3) {
-        fragColor = vec4(0.04, 0.045, 0.055, 1.0);
-        return;
-      }
-
-      vec3 Ng = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
-      vec3 N = Ng;
-      vec3 V = normalize(uCamPos - vWorldPos);
-
-      vec3 albedo = vec3(0.70, 0.72, 0.77);
-      float ao = 1.0;
-      float rough = 0.72;
-      float metal = 0.04;
-      vec3 emissive = vec3(0.0);
-
-      if (uShadeMode != 4) {
-        vec3 nTex = texture(uNormal, vUv).rgb;
-        N = perturbNormal(Ng, vWorldPos, vUv, nTex);
-        vec3 orm = texture(uORM, vUv).rgb;
-        ao = clamp(orm.r, 0.12, 1.0);
-        rough = clamp(orm.g, 0.06, 1.0);
-        metal = clamp(orm.b, 0.0, 1.0);
-        if (uShadeMode == 0) {
-          albedo = texture(uAlbedo, vUv).rgb;
-          if (uHasEmissive == 1) {
-            emissive = texture(uEmissive, vUv).rgb * uEmissiveStrength;
-          }
-        } else if (uShadeMode == 1) {
-          albedo = vec3(0.56, 0.58, 0.63);
-          rough = 0.68;
-          metal = 0.04;
-        }
-      } else {
-        albedo = vec3(0.52, 0.54, 0.59);
-        rough = 0.78;
-        metal = 0.02;
-      }
-
-      if (uShadeMode == 2) {
-        fragColor = vec4(N * 0.5 + 0.5, 1.0);
-        return;
-      }
-
-      vec3 F0 = mix(vec3(0.04), albedo, metal);
-      float NdotV = max(dot(N, V), 1e-4);
-
-      vec3 lo = vec3(0.0);
-      lo += evalDirLight(normalize(uKeyDir), uKeyCol, uKeyInt, N, V, albedo, rough, metal, F0);
-      lo += evalDirLight(normalize(uFillDir), uFillCol, uFillInt, N, V, albedo, rough, metal, F0);
-      lo += evalDirLight(normalize(uRimDir), uRimCol, uRimInt, N, V, albedo, rough, metal, F0);
-
-      // Hemisphere diffuse ambient + studio softbox specular IBL
-      vec3 hemi = mix(uHemiGnd, uHemiSky, N.y * 0.5 + 0.5) * uHemiInt;
-      vec3 envIrr = evalStudioEnv(N, 0.92);
-      vec3 kD_ibl = (1.0 - F_Schlick(NdotV, F0)) * (1.0 - metal);
-      vec3 diffIBL = kD_ibl * albedo * (hemi + envIrr * 0.28);
-
-      vec3 R = reflect(-V, N);
-      vec3 specIBL = evalStudioEnv(R, rough) * envBRDFApprox(F0, rough, NdotV) * mix(0.85, 1.25, metal);
-
-      vec3 col = lo + (diffIBL + specIBL) * ao + emissive;
-      col = acesFilm(col * uExposure);
-      col = pow(col, vec3(1.0 / 2.2));
-      fragColor = vec4(col, 1.0);
-    }`;
-
-    const WIRE_VS = `#version 300 es
-    layout(location=0) in vec3 aPos;
-    uniform mat4 uVP;
-    void main() {
-      gl_Position = uVP * vec4(aPos, 1.0);
-    }`;
-
-    const WIRE_FS = `#version 300 es
-    precision mediump float;
-    uniform vec3 uColor;
-    out vec4 fragColor;
-    void main() {
-      fragColor = vec4(uColor, 0.72);
-    }`;
-
-    // WebGL2 Setup
-    const canvas = document.getElementById('stage-canvas');
-    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
-    const errorBanner = document.getElementById('error-banner');
-    const loadingPill = document.getElementById('loading-pill');
-    const loadingText = document.getElementById('loading-text');
-
-    function showError(msg) {
-      errorBanner.textContent = msg;
-      errorBanner.classList.add('is-visible');
-    }
-
-    if (!gl) {
-      showError('WebGL2 is not available in this browser view.');
-      throw new Error('WebGL2 unavailable');
-    }
-
-    const anisoExt = gl.getExtension('EXT_texture_filter_anisotropic');
-    const maxAniso = anisoExt ? Math.min(8, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
-
-    function compileShader(type, src) {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(s);
-        throw new Error('Shader compile failed: ' + log);
-      }
-      return s;
-    }
-
-    function createProgram(vs, fs) {
-      const p = gl.createProgram();
-      gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
-      gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
-      gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-        throw new Error('Program link failed: ' + gl.getProgramInfoLog(p));
-      }
-      return p;
-    }
-
-    const bgProg = createProgram(BG_VS, BG_FS);
-    const pedProg = createProgram(PED_VS, PED_FS);
-    const pbrProg = createProgram(PBR_VS, PBR_FS);
-    const wireProg = createProgram(WIRE_VS, WIRE_FS);
-
-    const pbrLocs = {};
-    ['uVP','uCamPos','uAlbedo','uNormal','uORM','uEmissive','uHasEmissive','uEmissiveStrength',
-     'uShadeMode','uExposure','uEnvInt','uHemiSky','uHemiGnd','uHemiInt',
-     'uKeyDir','uKeyCol','uKeyInt','uFillDir','uFillCol','uFillInt','uRimDir','uRimCol','uRimInt'
-    ].forEach(n => pbrLocs[n] = gl.getUniformLocation(pbrProg, n));
-
-    const bgLocs = {
-      uTop: gl.getUniformLocation(bgProg, 'uTop'),
-      uBot: gl.getUniformLocation(bgProg, 'uBot'),
-      uLightMode: gl.getUniformLocation(bgProg, 'uLightMode'),
-    };
-    const pedLocs = {
-      uVP: gl.getUniformLocation(pedProg, 'uVP'),
-      uCenter: gl.getUniformLocation(pedProg, 'uCenter'),
-      uRadius: gl.getUniformLocation(pedProg, 'uRadius'),
-      uLightMode: gl.getUniformLocation(pedProg, 'uLightMode'),
-    };
-    const wireLocs = {
-      uVP: gl.getUniformLocation(wireProg, 'uVP'),
-      uColor: gl.getUniformLocation(wireProg, 'uColor'),
-    };
-
-    const emptyVao = gl.createVertexArray();
-    const pedVao = gl.createVertexArray();
-    gl.bindVertexArray(pedVao);
-    const pedBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, pedBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.bindVertexArray(null);
-
-    // Base64 / gzip / WebP CSP-safe decoders
-    function b64ToBytes(b64) {
-      const bin = atob(b64);
-      const out = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-      return out;
-    }
-
-    async function decodeMeshGz(b64) {
-      const gz = b64ToBytes(b64);
-      const stream = new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'));
-      const buf = await new Response(stream).arrayBuffer();
-      const dv = new DataView(buf);
-      const nVerts = dv.getUint32(0, true);
-      const nIndices = dv.getUint32(4, true);
-      const bmin = [dv.getFloat32(8, true), dv.getFloat32(12, true), dv.getFloat32(16, true)];
-      const bmax = [dv.getFloat32(20, true), dv.getFloat32(24, true), dv.getFloat32(28, true)];
-      const uvMin = [dv.getFloat32(32, true), dv.getFloat32(36, true)];
-      const uvMax = [dv.getFloat32(40, true), dv.getFloat32(44, true)];
-
-      let off = 48;
-      const posQ = new Uint16Array(buf, off, nVerts * 3); off += nVerts * 6;
-      const normQ = new Int8Array(buf, off, nVerts * 3); off += nVerts * 3;
-      const uvQ = new Uint16Array(buf.slice(off, off + nVerts * 4)); off += nVerts * 4;
-      const idx = new Uint16Array(buf.slice(off, off + nIndices * 2));
-
-      const pos = new Float32Array(nVerts * 3);
-      const pr = [bmax[0]-bmin[0] || 1, bmax[1]-bmin[1] || 1, bmax[2]-bmin[2] || 1];
-      for (let i = 0; i < nVerts; i++) {
-        pos[i*3]   = bmin[0] + (posQ[i*3]   / 65535) * pr[0];
-        pos[i*3+1] = bmin[1] + (posQ[i*3+1] / 65535) * pr[1];
-        pos[i*3+2] = bmin[2] + (posQ[i*3+2] / 65535) * pr[2];
-      }
-
-      const norm = new Float32Array(nVerts * 3);
-      for (let i = 0; i < nVerts; i++) {
-        const nx = normQ[i*3] / 127, ny = normQ[i*3+1] / 127, nz = normQ[i*3+2] / 127;
-        const l = Math.hypot(nx, ny, nz) || 1;
-        norm[i*3] = nx/l; norm[i*3+1] = ny/l; norm[i*3+2] = nz/l;
-      }
-
-      const uv = new Float32Array(nVerts * 2);
-      const ur = [uvMax[0]-uvMin[0] || 1, uvMax[1]-uvMin[1] || 1];
-      for (let i = 0; i < nVerts; i++) {
-        uv[i*2]   = uvMin[0] + (uvQ[i*2]   / 65535) * ur[0];
-        uv[i*2+1] = uvMin[1] + (uvQ[i*2+1] / 65535) * ur[1];
-      }
-
-      const vao = gl.createVertexArray();
-      gl.bindVertexArray(vao);
-      const pBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-
-      const nBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, nBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, norm, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
-
-      const uBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, uBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(2);
-      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
-
-      const iBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, iBuf);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-      gl.bindVertexArray(null);
-
-      // Build deduplicated edge list for crisp wireframe mode
-      const edgeSet = new Set();
-      const edges = [];
-      for (let i = 0; i < idx.length; i += 3) {
-        const tri = [idx[i], idx[i+1], idx[i+2]];
-        for (let k = 0; k < 3; k++) {
-          let a = tri[k], b = tri[(k+1)%3];
-          if (a > b) { const t = a; a = b; b = t; }
-          const key = (a << 16) | b;
-          if (!edgeSet.has(key)) { edgeSet.add(key); edges.push(a, b); }
-        }
-      }
-      const wireIdx = new Uint16Array(edges);
-      const wireVao = gl.createVertexArray();
-      gl.bindVertexArray(wireVao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-      const wiBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wiBuf);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, wireIdx, gl.STATIC_DRAW);
-      gl.bindVertexArray(null);
-
-      const center = [(bmin[0]+bmax[0])*0.5, (bmin[1]+bmax[1])*0.5, (bmin[2]+bmax[2])*0.5];
-      const size = [bmax[0]-bmin[0], bmax[1]-bmin[1], bmax[2]-bmin[2]];
-      return { vao, count: idx.length, wireVao, wireCount: wireIdx.length, bmin, bmax, center, size };
-    }
-
-    async function decodeWebPTexture(b64, isSRGB) {
-      const bytes = b64ToBytes(b64);
-      const blob = new Blob([bytes], { type: 'image/webp' });
-      const bmp = await createImageBitmap(blob, {
-        premultiplyAlpha: 'none',
-        colorSpaceConversion: isSRGB ? 'default' : 'none',
-      });
-      const tex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, isSRGB ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      if (anisoExt) gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
-      bmp.close();
-      return tex;
-    }
-
-    // 1x1 dummy black texture for non-emissive characters
-    const blackTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, blackTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,255]));
-
-    const refBitmapCache = new Map();
-    async function getRefBitmap(char) {
-      if (refBitmapCache.has(char.id)) return refBitmapCache.get(char.id);
-      const blob = new Blob([b64ToBytes(char.ref)], { type: 'image/webp' });
-      const bmp = await createImageBitmap(blob);
-      refBitmapCache.set(char.id, bmp);
-      return bmp;
-    }
-
-    const gpuCache = new Map();
-    async function loadCharacterGPU(char) {
-      if (gpuCache.has(char.id)) return gpuCache.get(char.id);
-      loadingText.textContent = `Decoding ${char.name}…`;
-      loadingPill.classList.add('is-visible');
-      try {
-        const [mesh, albedo, normal, orm, emissive, rawMesh] = await Promise.all([
-          decodeMeshGz(char.mesh),
-          decodeWebPTexture(char.albedo, true),
-          decodeWebPTexture(char.normal, false),
-          decodeWebPTexture(char.orm, false),
-          char.emissive ? decodeWebPTexture(char.emissive, true) : Promise.resolve(null),
-          char.rawMesh ? decodeMeshGz(char.rawMesh) : Promise.resolve(null),
-        ]);
-        const entry = { mesh, albedo, normal, orm, emissive, rawMesh };
-        gpuCache.set(char.id, entry);
-        return entry;
-      } finally {
-        loadingPill.classList.remove('is-visible');
+// ---------------------------------------------------------------- column-major mat4
+const M4 = {
+  create() { const m = new Float32Array(16); m[0]=m[5]=m[10]=m[15]=1; return m; },
+  perspective(out, fovY, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovY * 0.5);
+    const nf = 1.0 / (near - far);
+    out.fill(0);
+    out[0] = f / aspect;
+    out[5] = f;
+    out[10] = (far + near) * nf;
+    out[11] = -1;
+    out[14] = 2 * far * near * nf;
+    return out;
+  },
+  lookAt(out, eye, target, up) {
+    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    let zl = Math.hypot(zx, zy, zz) || 1;
+    zx /= zl; zy /= zl; zz /= zl;
+    let xx = up[1]*zz - up[2]*zy, xy = up[2]*zx - up[0]*zz, xz = up[0]*zy - up[1]*zx;
+    let xl = Math.hypot(xx, xy, xz) || 1;
+    xx /= xl; xy /= xl; xz /= xl;
+    const yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
+    out[0]=xx; out[1]=yx; out[2]=zx; out[3]=0;
+    out[4]=xy; out[5]=yy; out[6]=zy; out[7]=0;
+    out[8]=xz; out[9]=yz; out[10]=zz; out[11]=0;
+    out[12]=-(xx*eye[0]+xy*eye[1]+xz*eye[2]);
+    out[13]=-(yx*eye[0]+yy*eye[1]+yz*eye[2]);
+    out[14]=-(zx*eye[0]+zy*eye[1]+zz*eye[2]);
+    out[15]=1;
+    return out;
+  },
+  multiply(out, a, b) {
+    const r = new Float32Array(16);
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 4; j++) {
+        r[j*4+i] = a[i]*b[j*4] + a[4+i]*b[j*4+1] + a[8+i]*b[j*4+2] + a[12+i]*b[j*4+3];
       }
     }
+    out.set(r);
+    return out;
+  }
+};
 
-    // Viewer state & spherical camera
-    let activeChar = CHARACTERS[0];
-    let activeGPU = null;
-    let activeShade = 'pbr';
-    let activeLight = 'studio';
-    let activeCam = 'front';
-    let showRaw = false;
-    let autoSpin = true;
-    let exposure = LIGHTING.studio.exposure;
-    let isLightTheme = document.documentElement.classList.contains('light');
-    let loadSeq = 0;
+const LIGHTING = {
+  studio: {
+    bgTop: [0.105, 0.120, 0.156],
+    bgBot: [0.055, 0.062, 0.082],
+    envInt: 1.05,
+    hemiSky: [0.82, 0.88, 1.0],
+    hemiGnd: [0.12, 0.13, 0.17],
+    hemiInt: 0.45,
+    keyDir: [0.50, 0.62, 0.60],
+    keyCol: [1.0, 0.95, 0.89],
+    keyInt: 2.35,
+    fillDir: [-0.66, 0.36, 0.66],
+    fillCol: [0.70, 0.80, 1.0],
+    fillInt: 0.95,
+    rimDir: [-0.24, 0.56, -0.79],
+    rimCol: [0.84, 0.91, 1.0],
+    rimInt: 1.75,
+    exposure: 1.05,
+  },
+  dramatic: {
+    bgTop: [0.062, 0.070, 0.092],
+    bgBot: [0.025, 0.028, 0.038],
+    envInt: 0.60,
+    hemiSky: [0.55, 0.68, 1.0],
+    hemiGnd: [0.05, 0.06, 0.08],
+    hemiInt: 0.25,
+    keyDir: [0.68, 0.56, 0.46],
+    keyCol: [1.0, 0.88, 0.74],
+    keyInt: 3.15,
+    fillDir: [-0.74, 0.24, 0.62],
+    fillCol: [0.40, 0.56, 0.92],
+    fillInt: 0.50,
+    rimDir: [-0.36, 0.52, -0.77],
+    rimCol: [0.82, 0.90, 1.0],
+    rimInt: 2.65,
+    exposure: 1.12,
+  },
+  bright: {
+    bgTop: [0.22, 0.25, 0.31],
+    bgBot: [0.12, 0.14, 0.18],
+    envInt: 1.38,
+    hemiSky: [1.0, 1.0, 1.0],
+    hemiGnd: [0.28, 0.31, 0.37],
+    hemiInt: 0.78,
+    keyDir: [0.42, 0.72, 0.55],
+    keyCol: [1.0, 0.98, 0.95],
+    keyInt: 2.05,
+    fillDir: [-0.62, 0.48, 0.62],
+    fillCol: [0.90, 0.94, 1.0],
+    fillInt: 1.35,
+    rimDir: [0.18, 0.55, -0.81],
+    rimCol: [1.0, 1.0, 1.0],
+    rimInt: 1.25,
+    exposure: 1.0,
+  },
+};
 
-    const cam = {
-      yaw: 0,
-      pitch: 0.08,
-      dist: 2.25,
-      target: [0, 0.56, 0],
-      vyaw: 0,
-      vpitch: 0,
-      vdist: 0,
-    };
-    let camTween = null;
+// ---------------------------------------------------------------- shaders
+const BG_VS = `#version 300 es
+out vec2 vUv;
+void main() { vUv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(vUv * 2.0 - 1.0, 0.9999, 1.0); }`;
 
-    function syncTheme() {
-      isLightTheme = document.documentElement.classList.contains('light');
+const BG_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform vec3 uTop, uBot, uAccent;
+uniform vec2 uRes, uFocus;
+uniform float uDpr;
+out vec4 fragColor;
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  vec2 q = (vUv - uFocus) * vec2(uRes.x / uRes.y, 1.0);
+  float d = length(q);
+  vec3 col = mix(uTop * 1.25, uBot, smoothstep(0.0, 0.95, d));
+  col += uAccent * 0.10 * exp(-d * d * 5.0);
+  // comic-print halftone that swells towards the corners
+  vec2 g = mat2(0.866, 0.5, -0.5, 0.866) * gl_FragCoord.xy / (11.0 * uDpr);
+  float r = 0.42 * smoothstep(0.35, 1.25, d), e = length(fract(g) - 0.5), w = 1.0 / (11.0 * uDpr);
+  col += (uAccent * 0.55 + 0.10) * 0.13 * (1.0 - smoothstep(r - w, r + w, e)) * step(0.02, r);
+  fragColor = vec4(col + (ign(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
+}`;
+
+const PED_VS = `#version 300 es
+layout(location=0) in vec2 aPos;
+uniform mat4 uVP;
+uniform vec3 uCenter;
+uniform float uRadius;
+out vec2 vLocal;
+void main() { vLocal = aPos; gl_Position = uVP * vec4(uCenter + vec3(aPos.x, 0.0, aPos.y) * uRadius, 1.0); }`;
+
+const PED_FS = `#version 300 es
+precision highp float;
+in vec2 vLocal;
+uniform sampler2D uShadow;
+uniform vec3 uAccent;
+out vec4 fragColor;
+void main() {
+  float r = length(vLocal), aa = fwidth(r);
+  if (r > 1.0) discard;
+  float sh = texture(uShadow, vLocal * 0.5 + 0.5).r;
+  float ring = (1.0 - smoothstep(0.0, aa * 1.5, abs(r - 0.93))) * 0.5;
+  float disc = smoothstep(1.0, 0.2, r) * 0.30;
+  vec3 col = mix(vec3(0.30, 0.33, 0.42), vec3(0.0), clamp(sh * 1.6, 0.0, 1.0));
+  float a = max(disc, sh * 0.85);
+  col = mix(col, uAccent * 0.7 + 0.25, ring); a = max(a, ring);
+  fragColor = vec4(col, a);
+}`;
+
+const PBR_VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNorm;
+layout(location=2) in vec2 aUv;
+layout(location=3) in vec4 aTan;
+uniform mat4 uVP;
+out vec3 vWorldPos;
+out vec3 vNormal;
+out vec4 vTangent;
+out vec2 vUv;
+void main() { vWorldPos = aPos; vNormal = aNorm; vTangent = aTan; vUv = aUv; gl_Position = uVP * vec4(aPos, 1.0); }`;
+
+const PBR_FS = `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec4 vTangent;
+in vec2 vUv;
+
+uniform vec3 uCamPos;
+uniform sampler2D uAlbedo;
+uniform sampler2D uNormal;
+uniform sampler2D uORM;
+uniform sampler2D uEmissive;
+uniform float uEmissiveStrength;
+uniform int uShadeMode; // 0=PBR, 1=Clay, 2=Normals, 3=Wire (depth fill)
+uniform float uExposure;
+uniform float uEnvInt;
+uniform vec3 uHemiSky;
+uniform vec3 uHemiGnd;
+uniform float uHemiInt;
+uniform vec3 uKeyDir;
+uniform vec3 uKeyCol;
+uniform float uKeyInt;
+uniform vec3 uFillDir;
+uniform vec3 uFillCol;
+uniform float uFillInt;
+uniform vec3 uRimDir;
+uniform vec3 uRimCol;
+uniform float uRimInt;
+
+out vec4 fragColor;
+
+const float PI = 3.14159265359;
+
+vec3 perturbNormal(vec3 N, vec3 nTex) {
+  vec3 T = vTangent.xyz - N * dot(vTangent.xyz, N);
+  if (dot(T, T) < 1e-8) return N;
+  T = normalize(T);
+  vec3 m = nTex * 2.0 - 1.0;
+  return normalize(T * m.x + cross(N, T) * sign(vTangent.w) * m.y + N * m.z);
+}
+
+float D_GGX(float NdotH, float rough) {
+  float a = rough * rough;
+  float a2 = a * a;
+  float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
+  return a2 / max(PI * d * d, 1e-6);
+}
+
+float G_SchlickGGX(float NdotV, float rough) {
+  float r = rough + 1.0;
+  float k = (r * r) / 8.0;
+  return NdotV / max(NdotV * (1.0 - k) + k, 1e-6);
+}
+
+float G_Smith(float NdotV, float NdotL, float rough) {
+  return G_SchlickGGX(NdotV, rough) * G_SchlickGGX(NdotL, rough);
+}
+
+vec3 F_Schlick(float cosTheta, vec3 F0) {
+  return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 envBRDFApprox(vec3 F0, float rough, float NdotV) {
+  vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+  vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+  vec4 r = rough * c0 + c1;
+  float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
+  vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
+  return F0 * AB.x + AB.y;
+}
+
+vec3 evalStudioEnv(vec3 R, float rough) {
+  float sh = mix(48.0, 1.8, rough * rough);
+  // Overhead diffused studio softbox
+  vec3 topBox = vec3(1.18, 1.20, 1.28) * pow(clamp(dot(R, normalize(vec3(0.0, 1.0, 0.12))), 0.0, 1.0), sh * 0.45);
+  // Warm right key panel
+  vec3 keyPanel = vec3(1.65, 1.50, 1.32) * pow(clamp(dot(R, normalize(vec3(0.76, 0.42, 0.50))), 0.0, 1.0), sh * 0.72);
+  // Cool left rim strip
+  vec3 coolStrip = vec3(0.78, 0.92, 1.28) * pow(clamp(dot(R, normalize(vec3(-0.84, 0.28, 0.44))), 0.0, 1.0), sh * 0.65);
+  // Rear rim glow panel
+  vec3 rimPanel = vec3(1.10, 1.22, 1.42) * pow(clamp(dot(R, normalize(vec3(-0.18, 0.36, -0.91))), 0.0, 1.0), sh * 0.55);
+  // Subtle studio cyclorama horizon + dark floor bounce
+  float up = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 ambient = mix(vec3(0.07, 0.08, 0.10), vec3(0.32, 0.35, 0.42), smoothstep(0.35, 0.85, up));
+  float horizon = exp(-abs(R.y - 0.05) * mix(10.0, 2.0, rough)) * 0.28;
+  ambient += vec3(0.65, 0.72, 0.86) * horizon;
+  return (ambient + topBox * 0.65 + keyPanel * 0.85 + coolStrip * 0.78 + rimPanel * 0.68) * uEnvInt;
+}
+
+vec3 evalDirLight(vec3 L, vec3 lCol, float lInt, vec3 N, vec3 V, vec3 albedo, float rough, float metal, vec3 F0) {
+  vec3 H = normalize(V + L);
+  float NdotL = max(dot(N, L), 0.0);
+  if (NdotL <= 0.0) return vec3(0.0);
+  float NdotV = max(dot(N, V), 1e-4);
+  float NdotH = max(dot(N, H), 0.0);
+  float HdotV = max(dot(H, V), 0.0);
+  float D = D_GGX(NdotH, rough);
+  float G = G_Smith(NdotV, NdotL, rough);
+  vec3 F = F_Schlick(HdotV, F0);
+  vec3 spec = (D * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
+  vec3 kD = (1.0 - F) * (1.0 - metal);
+  vec3 diff = kD * albedo / PI;
+  return (diff + spec) * lCol * lInt * NdotL;
+}
+
+vec3 acesFilm(vec3 x) {
+  float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main() {
+  if (uShadeMode == 3) {
+    fragColor = vec4(0.04, 0.045, 0.055, 1.0);
+    return;
+  }
+
+  vec3 Ng = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+  vec3 N = Ng;
+  vec3 V = normalize(uCamPos - vWorldPos);
+
+  vec3 albedo = vec3(0.70, 0.72, 0.77);
+  float ao = 1.0;
+  float rough = 0.72;
+  float metal = 0.04;
+  vec3 emissive = vec3(0.0);
+
+  N = perturbNormal(Ng, texture(uNormal, vUv).rgb);
+  vec3 orm = texture(uORM, vUv).rgb;
+  ao = clamp(orm.r, 0.12, 1.0);
+  if (uShadeMode == 0) {
+    rough = clamp(orm.g, 0.06, 1.0);
+    metal = clamp(orm.b, 0.0, 1.0);
+    albedo = texture(uAlbedo, vUv).rgb;
+    emissive = texture(uEmissive, vUv).rgb * uEmissiveStrength;
+  } else {
+    albedo = vec3(0.56, 0.58, 0.63);
+    rough = 0.68;
+  }
+
+  if (uShadeMode == 2) {
+    fragColor = vec4(N * 0.5 + 0.5, 1.0);
+    return;
+  }
+
+  vec3 F0 = mix(vec3(0.04), albedo, metal);
+  float NdotV = max(dot(N, V), 1e-4);
+
+  vec3 lo = vec3(0.0);
+  lo += evalDirLight(normalize(uKeyDir), uKeyCol, uKeyInt, N, V, albedo, rough, metal, F0);
+  lo += evalDirLight(normalize(uFillDir), uFillCol, uFillInt, N, V, albedo, rough, metal, F0);
+  lo += evalDirLight(normalize(uRimDir), uRimCol, uRimInt, N, V, albedo, rough, metal, F0);
+
+  // Hemisphere diffuse ambient + studio softbox specular IBL
+  vec3 hemi = mix(uHemiGnd, uHemiSky, N.y * 0.5 + 0.5) * uHemiInt;
+  vec3 envIrr = evalStudioEnv(N, 0.92);
+  vec3 kD_ibl = (1.0 - F_Schlick(NdotV, F0)) * (1.0 - metal);
+  vec3 diffIBL = kD_ibl * albedo * (hemi + envIrr * 0.28);
+
+  vec3 R = reflect(-V, N);
+  vec3 specIBL = evalStudioEnv(R, rough) * envBRDFApprox(F0, rough, NdotV) * mix(0.85, 1.25, metal);
+
+  vec3 col = lo + (diffIBL + specIBL) * ao + emissive;
+  col = acesFilm(col * uExposure);
+  col = pow(col, vec3(1.0 / 2.2));
+  fragColor = vec4(col, 1.0);
+}`;
+
+const LINE_VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+uniform mat4 uVP;
+void main() { gl_Position = uVP * vec4(aPos, 1.0); }`;
+const LINE_FS = `#version 300 es
+precision mediump float;
+uniform vec4 uColor;
+out vec4 fragColor;
+void main() { fragColor = uColor; }`;
+
+// ---------------------------------------------------------------- WebGL setup
+const canvas = $('stage');
+const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+const showError = msg => { $('error').textContent = msg; $('error').classList.add('on'); };
+if (!gl) { showError('This viewer needs WebGL2, which this browser has turned off or does not support.'); throw new Error('WebGL2 unavailable'); }
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); showError('The graphics driver reset. Reload the page to continue.'); });
+
+const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+const maxAniso = aniso ? Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(p));
+  const u = {};
+  for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
+    const n = gl.getActiveUniform(p, i).name;
+    u[n] = gl.getUniformLocation(p, n);
+  }
+  return { p, u };
+}
+const bg = program(BG_VS, BG_FS), ped = program(PED_VS, PED_FS), pbr = program(PBR_VS, PBR_FS), line = program(LINE_VS, LINE_FS);
+
+function buffer(target, data) { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; }
+function attrib(loc, data, size) { buffer(gl.ARRAY_BUFFER, data); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); }
+
+const emptyVao = gl.createVertexArray(), pedVao = gl.createVertexArray();
+gl.bindVertexArray(pedVao);
+attrib(0, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), 2);
+gl.bindVertexArray(null);
+
+// ---------------------------------------------------------------- decoding (no fetch, no blob URLs)
+function b64ToBytes(b64) {
+  const bin = atob(b64), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+// Same construction as tangents() in bake_textures.py: the normal map was baked in this basis.
+function vertexTangents(P, N, UV, F) {
+  const n = P.length / 3, w = new Float64Array(n), acc = new Float64Array(n * 3), T = new Float32Array(n * 4);
+  const each = f => {
+    for (let i = 0; i < F.length; i += 3) {
+      const a = F[i], b = F[i + 1], c = F[i + 2];
+      const u1 = UV[b * 2] - UV[a * 2], v1 = UV[b * 2 + 1] - UV[a * 2 + 1], u2 = UV[c * 2] - UV[a * 2], v2 = UV[c * 2 + 1] - UV[a * 2 + 1];
+      f(a, b, c, u1, v1, u2, v2);
     }
-    window.addEventListener('themechange', syncTheme);
-
-    function exposeState() {
-      window.__viewerState = {
-        charId: activeChar.id,
-        showRaw,
-        shade: activeShade,
-        light: activeLight,
-        loaded: Boolean(activeGPU),
-        tris: activeChar.tris,
-      };
+  };
+  each((a, b, c, u1, v1, u2, v2) => { const det = u1 * v2 - u2 * v1; w[a] += det; w[b] += det; w[c] += det; });
+  each((a, b, c, u1, v1, u2, v2) => {
+    const s = w[a] < 0 ? -1 : 1;
+    for (let k = 0; k < 3; k++) {
+      const t = ((P[b * 3 + k] - P[a * 3 + k]) * v2 - (P[c * 3 + k] - P[a * 3 + k]) * v1) * s;
+      acc[a * 3 + k] += t; acc[b * 3 + k] += t; acc[c * 3 + k] += t;
     }
+  });
+  for (let i = 0; i < n; i++) {
+    const nx = N[i * 3], ny = N[i * 3 + 1], nz = N[i * 3 + 2];
+    let x = acc[i * 3], y = acc[i * 3 + 1], z = acc[i * 3 + 2];
+    const d = x * nx + y * ny + z * nz;
+    x -= nx * d; y -= ny * d; z -= nz * d;
+    if (Math.hypot(x, y, z) < 1e-12) { x = ny * 0.01 - nz; y = -nx * 0.01; z = nx; }
+    const l = Math.hypot(x, y, z) || 1;
+    T.set([x / l, y / l, z / l, w[i] < 0 ? -1 : 1], i * 4);
+  }
+  return T;
+}
 
-    function getCameraGoal(preset) {
-      const m = activeGPU ? (showRaw && activeGPU.rawMesh ? activeGPU.rawMesh : activeGPU.mesh) : null;
-      const center = m ? m.center : [0, 0.55, 0];
-      const size = m ? m.size : [0.5, 1.1, 0.5];
-      const maxDim = Math.max(size[1], size[0] * 0.85, size[2] * 0.85, 0.6);
-      const fovRad = 34 * Math.PI / 180;
-      const fitDist = (maxDim / (2 * Math.tan(fovRad / 2))) * 1.32;
+async function decodeMesh(b64) {
+  const stream = new Blob([b64ToBytes(b64)]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const buf = await new Response(stream).arrayBuffer(), dv = new DataView(buf);
+  const nv = dv.getUint32(0, true), ni = dv.getUint32(4, true), pm = dv.getUint32(8, true), om = dv.getUint32(12, true);
+  const lo = [16, 20, 24].map(o => dv.getFloat32(o, true)), ext = dv.getFloat32(28, true);
+  const total = nv * 7 + ni, bytes = new Uint8Array(buf, 32), at = i => bytes[i] | bytes[total + i] << 8;
+  const stream16 = k => {                      // zigzag deltas
+    const out = new Uint16Array(nv);
+    for (let i = 0, a = 0; i < nv; i++) { const z = at(k * nv + i); a = (a + ((z >>> 1) ^ -(z & 1))) & 0xffff; out[i] = a; }
+    return out;
+  };
+  const [x, y, z, u, v, ox, oy] = [0, 1, 2, 3, 4, 5, 6].map(stream16);
+  const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), UV = new Float32Array(nv * 2), F = new Uint16Array(ni);
+  const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < nv; i++) {
+    const p = [x[i], y[i], z[i]];
+    for (let k = 0; k < 3; k++) { const c = lo[k] + p[k] / pm * ext; P[i * 3 + k] = c; min[k] = Math.min(min[k], c); max[k] = Math.max(max[k], c); }
+    UV[i * 2] = u[i] / 16383; UV[i * 2 + 1] = v[i] / 16383;
+    let a = ox[i] / om * 2 - 1, b = oy[i] / om * 2 - 1;
+    const c = 1 - Math.abs(a) - Math.abs(b), t = Math.max(-c, 0);
+    a -= a >= 0 ? t : -t; b -= b >= 0 ? t : -t;
+    const l = Math.hypot(a, b, c);
+    N[i * 3] = a / l; N[i * 3 + 1] = b / l; N[i * 3 + 2] = c / l;
+  }
+  for (let i = 0, top = 0; i < ni; i++) { const code = at(nv * 7 + i); F[i] = top - code; if (!code) top++; }
 
-      if (preset === 'threeQuarter') {
-        return { yaw: 0.63, pitch: 0.12, dist: fitDist * 0.98, target: [center[0], center[1] + size[1]*0.01, center[2]] };
-      }
-      if (preset === 'back') {
-        return { yaw: Math.PI, pitch: 0.08, dist: fitDist, target: [center[0], center[1] + size[1]*0.01, center[2]] };
-      }
-      if (preset === 'closeup') {
-        return {
-          yaw: 0.22,
-          pitch: 0.05,
-          dist: activeChar.closeupDist || Math.max(0.48, fitDist * 0.36),
-          target: [center[0], activeChar.closeupTargetY || (center[1] + size[1]*0.2), center[2]],
-        };
-      }
-      if (preset === 'waist') {
-        return {
-          yaw: 0,
-          pitch: 0.02,
-          dist: activeChar.waistDist || 1.05,
-          target: [center[0], activeChar.waistTargetY || 0.56, center[2]],
-        };
-      }
-      return { yaw: 0, pitch: 0.06, dist: fitDist, target: [center[0], center[1] + size[1]*0.01, center[2]] };
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  attrib(0, P, 3); attrib(1, N, 3); attrib(2, UV, 2); attrib(3, vertexTangents(P, N, UV, F), 4);
+  buffer(gl.ELEMENT_ARRAY_BUFFER, F);
+
+  // wireframe edges, welded across UV seams so no line is drawn twice
+  const ids = new Map(), weld = new Uint16Array(nv), seen = new Set(), edges = [];
+  for (let i = 0; i < nv; i++) { const k = x[i] + '_' + y[i] + '_' + z[i]; if (!ids.has(k)) ids.set(k, i); weld[i] = ids.get(k); }
+  for (let i = 0; i < ni; i += 3) for (let k = 0; k < 3; k++) {
+    const a = weld[F[i + k]], b = weld[F[i + (k + 1) % 3]], key = Math.min(a, b) * 65536 + Math.max(a, b);
+    if (!seen.has(key)) { seen.add(key); edges.push(a, b); }
+  }
+  const wireVao = gl.createVertexArray();
+  gl.bindVertexArray(wireVao);
+  attrib(0, P, 3);
+  buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(edges));
+  gl.bindVertexArray(null);
+
+  const center = [0, 1, 2].map(k => (min[k] + max[k]) / 2), size = [0, 1, 2].map(k => max[k] - min[k]);
+  let radius = 0;
+  for (let i = 0; i < nv; i++) radius = Math.max(radius, Math.hypot(P[i * 3] - center[0], P[i * 3 + 2] - center[2]));
+  const floor = Math.max(0.42, radius * 1.12);
+  return { vao, count: ni, wireVao, wireCount: edges.length, min, max, center, size, radius, floor, shadow: groundShadow(P, F, center, floor) };
+}
+
+// Soft contact shadow: everything near the floor, splatted from above and blurred.
+function groundShadow(P, F, c, R) {
+  const S = 96;
+  let a = new Float32Array(S * S);
+  for (let i = 0; i < F.length; i += 3) {
+    const [p, q, r] = [F[i] * 3, F[i + 1] * 3, F[i + 2] * 3], y = (P[p + 1] + P[q + 1] + P[r + 1]) / 3;
+    const ux = P[q] - P[p], uz = P[q + 2] - P[p + 2], vx = P[r] - P[p], vz = P[r + 2] - P[p + 2], area = Math.abs(ux * vz - uz * vx) / 2;
+    const X = Math.floor(((P[p] + P[q] + P[r]) / 3 - c[0]) / R * S / 2 + S / 2), Y = Math.floor(((P[p + 2] + P[q + 2] + P[r + 2]) / 3 - c[2]) / R * S / 2 + S / 2);
+    if (X >= 0 && Y >= 0 && X < S && Y < S) a[Y * S + X] += area * (Math.exp(-y * 22) + 0.10 * Math.exp(-y * 2));
+  }
+  const texel = (2 * R / S) ** 2;
+  for (let i = 0; i < a.length; i++) a[i] = Math.min(a[i] / texel, 1.5);
+  for (const rad of [2, 3, 3]) for (const [dx, dy] of [[1, 0], [0, 1]]) {
+    const b = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      let s = 0;
+      for (let k = -rad; k <= rad; k++) { const X = x + dx * k, Y = y + dy * k; if (X >= 0 && Y >= 0 && X < S && Y < S) s += a[Y * S + X]; }
+      b[y * S + x] = s / (2 * rad + 1);
     }
+    a = b;
+  }
+  const px = new Uint8Array(S * S);
+  for (let i = 0; i < px.length; i++) px[i] = 255 * (1 - Math.exp(-1.7 * a[i]));
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, S, S, 0, gl.RED, gl.UNSIGNED_BYTE, px);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  return t;
+}
 
-    function transitionCamera(preset, instant = false) {
-      activeCam = preset;
-      document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('is-active', b.dataset.cam === preset));
-      const g = getCameraGoal(preset);
-      if (instant) {
-        camTween = null;
-        cam.yaw = g.yaw; cam.pitch = g.pitch; cam.dist = g.dist;
-        cam.target = g.target.slice();
-        cam.vyaw = cam.vpitch = cam.vdist = 0;
-        return;
-      }
-      // Shortest angular path for yaw
-      let dy = g.yaw - cam.yaw;
-      while (dy > Math.PI) dy -= Math.PI * 2;
-      while (dy < -Math.PI) dy += Math.PI * 2;
-      camTween = {
-        t0: performance.now(),
-        dur: 440,
-        sy: cam.yaw, ey: cam.yaw + dy,
-        sp: cam.pitch, ep: g.pitch,
-        sd: cam.dist, ed: g.dist,
-        st: cam.target.slice(), et: g.target.slice(),
-      };
-      cam.vyaw = cam.vpitch = cam.vdist = 0;
-    }
+const bitmap = (b64, opt) => createImageBitmap(new Blob([b64ToBytes(b64)], { type: 'image/webp' }), opt);
 
-    function drawRefCanvas(char) {
-      getRefBitmap(char).then(bmp => {
-        if (activeChar.id !== char.id) return;
-        const cv = document.getElementById('ref-canvas');
-        cv.width = bmp.width;
-        cv.height = bmp.height;
-        const ctx = cv.getContext('2d');
-        ctx.clearRect(0, 0, cv.width, cv.height);
-        ctx.drawImage(bmp, 0, 0);
-      }).catch(() => {});
-    }
+async function decodeTexture(b64, srgb) {
+  const bmp = await bitmap(b64, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+  bmp.close();
+  return tex;
+}
+const blackTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, blackTex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
 
-    function updateUI() {
-      document.getElementById('stage-title').textContent = activeChar.name;
-      const chip = document.getElementById('mode-chip');
-      chip.textContent = showRaw ? (activeChar.rawMesh ? 'Raw Pre-Fix Scan' : 'Raw Untextured') : '2K PBR Source';
-      chip.classList.toggle('is-raw', showRaw);
+const memo = fn => { const m = new Map(); return c => { if (!m.has(c.id)) m.set(c.id, fn(c)); return m.get(c.id); }; };
+const refBitmap = memo(c => bitmap(c.ref));
+const loadGPU = memo(async c => {
+  const [mesh, albedo, normal, orm, emissive] = await Promise.all([
+    decodeMesh(c.mesh), decodeTexture(c.albedo, true), decodeTexture(c.normal, false), decodeTexture(c.orm, false), c.emissive ? decodeTexture(c.emissive, true) : blackTex]);
+  return { mesh, albedo, normal, orm, emissive };
+});
 
-      document.getElementById('stage-note').textContent = showRaw
-        ? (activeChar.rawMesh
-            ? 'Pre-fix raw scan (~1.5M tris source) — thumbs overlap hips & fused bicep rings'
-            : 'Untextured clay geometry preview')
-        : activeChar.note;
+// ---------------------------------------------------------------- state
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isSmall = () => getComputedStyle($('strip')).display !== 'none';
+const hexToLinear = h => [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2);
+let active = CHARACTERS[0], gpu = null, shade = 'pbr', light = 'studio', view = 'front', spin = !reduced, exposure = 1, loadSeq = 0, dirty = true;
+const cam = { yaw: 0, pitch: 0.06, dist: 3, target: [0, 0.55, 0], vyaw: 0, vpitch: 0, vdist: 0, sway: 0, phase: 0 };
+let tween = null, touched = false;
+const isClose = () => view === 'face' || view === 'detail';
 
-      document.getElementById('meta-file').textContent = activeChar.file;
-      document.getElementById('meta-stats').textContent = showRaw
-        ? (activeChar.rawMesh ? 'Raw original · untextured clay comparison' : 'Untextured clay preview')
-        : `Full GLB: ${activeChar.tris} tris · ${activeChar.sizeMb} MB · Emissive ${activeChar.emissiveStrength.toFixed(1)}×`;
+function exposeState() {
+  window.__viewer = { id: active.id, shade, light, view, spin, exposure, loaded: Boolean(gpu), moving: Boolean(tween), yaw: cam.yaw };
+}
 
-      document.getElementById('cam-waist').classList.toggle('hidden', activeChar.id !== 'indian_spiderman');
-      const rawBtn = document.getElementById('btn-raw');
-      rawBtn.classList.toggle('is-compare-on', showRaw);
-      rawBtn.setAttribute('aria-pressed', String(showRaw));
-      rawBtn.textContent = showRaw ? 'Viewing Raw' : 'Compare Raw';
+// Part of the window not covered by panels, in CSS px
+function freeArea() {
+  const W = innerWidth, H = innerHeight, r = { l: 0, t: 14, r: W, b: H };
+  if (isSmall()) { const s = $('strip').getBoundingClientRect(); r.t = s.bottom + (H > 480 ? 46 : 4); }
+  else {
+    if (!document.body.classList.contains('collapsed')) r.l = $('roster').offsetWidth;
+    if (!document.body.classList.contains('no-ref')) r.r = W - 184;
+  }
+  r.b = H - $('dock').offsetHeight - (isSmall() ? 4 : 18);
+  if (r.b - r.t < 80) { r.t = 0; r.b = H; }
+  return r;
+}
 
-      document.querySelectorAll('.roster-item, .mobile-pill').forEach(el => {
-        el.classList.toggle('is-active', el.dataset.charId === activeChar.id);
-      });
-      drawRefCanvas(activeChar);
-    }
+function cameraGoal(preset) {
+  const f = freeArea(), k = Math.tan(FOV / 2), fh = (f.b - f.t) / innerHeight, fw = (f.r - f.l) / innerHeight;
+  const c = active.views && active.views[preset];
+  if (c) return { yaw: c.yaw, pitch: c.pitch, target: [c.target[0], c.target[1] - (fw < fh * 0.7 ? c.size * 0.14 : 0), c.target[2]], dist: Math.max(c.size / fh, c.size * 0.8 / fw) / (2 * k) };
+  const m = gpu ? gpu.mesh : { center: [0, 0.55, 0], size: [0.5, 1.1, 0.5], radius: 0.4 };
+  const w = spin ? m.radius * 2 : m.size[0];
+  const dist = Math.max(m.size[1] * 1.15 / fh, w * 1.06 / fw) / (2 * k) + m.radius * 0.45;
+  return { yaw: { front: 0, threeQuarter: 0.65, back: Math.PI }[preset], pitch: 0.07, target: [m.center[0], m.center[1] - m.size[1] * 0.012, m.center[2]], dist };
+}
 
-    async function selectCharacter(id, { resetCamera = true, instant = false } = {}) {
-      const found = CHARACTERS.find(c => c.id === id);
-      if (!found) return;
-      const seq = ++loadSeq;
-      activeChar = found;
-      if (activeCam === 'waist' && activeChar.id !== 'indian_spiderman') activeCam = 'front';
-      updateUI();
-      try {
-        const entry = await loadCharacterGPU(found);
-        if (seq !== loadSeq) return;
-        activeGPU = entry;
-        if (resetCamera) transitionCamera('front', instant);
-        exposeState();
-      } catch (err) {
-        if (seq !== loadSeq) return;
-        console.error(err);
-        showError(`Failed to load ${found.name}: ${err.message || err}`);
-      }
-    }
+function setView(preset, instant) {
+  view = preset; touched = false;
+  document.querySelectorAll('[data-cam]').forEach(b => { b.classList.toggle('is-active', b.dataset.cam === preset); b.setAttribute('aria-pressed', b.dataset.cam === preset); });
+  const g = cameraGoal(preset);
+  cam.vyaw = cam.vpitch = cam.vdist = 0; dirty = true;
+  if (instant || reduced) { tween = null; Object.assign(cam, g); cam.sway = cam.phase = 0; exposeState(); return; }
+  const start = cam.yaw + cam.sway;
+  cam.yaw = start; cam.sway = cam.phase = 0;
+  const dy = Math.atan2(Math.sin(g.yaw - start), Math.cos(g.yaw - start));
+  tween = { t0: performance.now(), dur: 560, a: { yaw: start, pitch: cam.pitch, dist: cam.dist, target: cam.target.slice() }, b: { ...g, yaw: start + dy } };
+  exposeState();
+}
+function refit() { if (!touched) { const y = cam.yaw; setView(view, true); if (!isClose()) cam.yaw = y; } dirty = true; }
 
-    function setShading(mode) {
-      activeShade = mode;
-      document.querySelectorAll('[data-shade]').forEach(b => b.classList.toggle('is-active', b.dataset.shade === mode));
-      exposeState();
-    }
+const touch = () => {
+  touched = true; tween = null; dirty = true;
+  document.querySelectorAll('[data-cam]').forEach(b => { b.classList.remove('is-active'); b.setAttribute('aria-pressed', 'false'); });
+};
 
-    function setLighting(name) {
-      if (!LIGHTING[name]) return;
-      activeLight = name;
-      exposure = LIGHTING[name].exposure;
-      document.getElementById('exposure-slider').value = String(exposure);
-      document.getElementById('exposure-val').textContent = exposure.toFixed(2);
-      document.querySelectorAll('[data-light]').forEach(b => b.classList.toggle('is-active', b.dataset.light === name));
-      exposeState();
-    }
+// ---------------------------------------------------------------- UI
+function updateUI() {
+  $('title').textContent = active.name;
+  $('note').textContent = active.note;
+  $('stats').textContent = `Source model: ${active.tris} triangles, ${active.sizeMb} MB`;
+  $('stats').title = `This page shows a ${active.previewTris}-triangle version`;
+  $('cam-detail').textContent = active.detail;
+  document.documentElement.style.setProperty('--primary', active.accent);
+  document.querySelectorAll('[data-char]').forEach(el => {
+    const on = el.dataset.char === active.id;
+    el.classList.toggle('is-active', on); el.setAttribute('aria-pressed', on);
+    if (on && el.parentElement.id === 'strip') el.parentElement.scrollTo({ left: el.offsetLeft - innerWidth / 2 + el.offsetWidth / 2, behavior: reduced ? 'auto' : 'smooth' });
+  });
+  const want = active;
+  refBitmap(want).then(b => { if (active !== want) return; const cv = $('ref-art'); cv.width = b.width; cv.height = b.height; cv.getContext('2d').drawImage(b, 0, 0); }).catch(() => {});
+}
 
-    function toggleSpin() {
-      autoSpin = !autoSpin;
-      const b = document.getElementById('btn-spin');
-      b.classList.toggle('is-toggle-on', autoSpin);
-      b.setAttribute('aria-pressed', String(autoSpin));
-    }
+async function select(id, { keepView = false, instant = false } = {}) {
+  const c = CHARACTERS.find(x => x.id === id);
+  if (!c) return;
+  const seq = ++loadSeq, slow = setTimeout(() => { $('loading').textContent = `Loading ${c.name}…`; $('loading').classList.add('on'); }, 120);
+  active = c; exposeState(); updateUI();
+  try { history.replaceState(null, '', '#' + id); } catch (e) { /* sandboxed frame */ }
+  try {
+    const g = await loadGPU(c);
+    if (seq !== loadSeq) return;
+    gpu = g; $('error').classList.remove('on');
+    setView(keepView ? view : 'front', instant);
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    console.error(e); showError(`${c.name} could not be loaded. A current version of Chrome, Edge, Firefox or Safari is needed.`);
+  } finally { clearTimeout(slow); if (seq === loadSeq) $('loading').classList.remove('on'); }
+}
+function step(d) { select(CHARACTERS[(CHARACTERS.indexOf(active) + d + CHARACTERS.length) % CHARACTERS.length].id); }
 
-    function toggleRef() {
-      const hidden = document.body.classList.toggle('ref-hidden');
-      const b = document.getElementById('btn-ref');
-      b.classList.toggle('is-toggle-on', !hidden);
-      b.setAttribute('aria-pressed', String(!hidden));
-    }
+function press(key, value) { document.querySelectorAll(`[data-${key}]`).forEach(b => { b.classList.toggle('is-active', b.dataset[key] === value); b.setAttribute('aria-pressed', b.dataset[key] === value); }); dirty = true; exposeState(); }
+function setShade(s) { shade = s; press('shade', s); }
+function setExposure(v) { exposure = v; $('exposure').value = v; $('exposure-val').textContent = v.toFixed(2); dirty = true; exposeState(); }
+function setLight(l) { light = l; setExposure(LIGHTING[l].exposure); press('light', l); }
+function setSpin(on) { spin = on; $('btn-spin').setAttribute('aria-pressed', on); dirty = true; exposeState(); }
+function setRef(on) { document.body.classList.toggle('no-ref', !on); $('btn-ref').setAttribute('aria-pressed', on); refit(); }
+function setRoster(on) { document.body.classList.toggle('collapsed', !on); refit(); }
 
-    function toggleRaw() {
-      showRaw = !showRaw;
-      updateUI();
-      exposeState();
-    }
+CHARACTERS.forEach((c, i) => {
+  const b = document.createElement('button'), cv = document.createElement('canvas'), s = document.createElement('span'), n = document.createElement('b'), m = document.createElement('small'), k = document.createElement('kbd');
+  b.type = 'button'; b.className = 'who'; b.dataset.char = c.id;
+  cv.width = 76; cv.height = 92;
+  n.textContent = c.name; m.textContent = c.sizeMb + ' MB'; k.textContent = i + 1;
+  s.append(n, m); b.append(cv, s, k); $('list').append(b);
+  refBitmap(c).then(bmp => {
+    const [x, y, w] = c.thumb, sw = w * bmp.width, sh = sw * cv.height / cv.width;
+    cv.getContext('2d').drawImage(bmp, x * bmp.width - sw / 2, y * bmp.height, sw, sh, 0, 0, cv.width, cv.height);
+  }).catch(() => {});
+  const p = document.createElement('button');
+  p.type = 'button'; p.className = 'pill'; p.dataset.char = c.id; p.textContent = c.name;
+  $('strip').append(p);
+  for (const el of [b, p]) el.addEventListener('click', () => select(c.id));
+});
+document.querySelectorAll('[data-cam]').forEach(b => b.addEventListener('click', () => setView(b.dataset.cam)));
+document.querySelectorAll('[data-shade]').forEach(b => b.addEventListener('click', () => setShade(b.dataset.shade)));
+document.querySelectorAll('[data-light]').forEach(b => b.addEventListener('click', () => setLight(b.dataset.light)));
+$('btn-spin').addEventListener('click', () => setSpin(!spin));
+$('btn-ref').addEventListener('click', () => setRef(document.body.classList.contains('no-ref')));
+$('btn-ref-close').addEventListener('click', () => setRef(false));
+$('ref-zoom').addEventListener('click', () => $('ref').classList.toggle('is-large'));
+$('btn-collapse').addEventListener('click', () => setRoster(false));
+$('reopen').addEventListener('click', () => setRoster(true));
+$('btn-more').addEventListener('click', () => {
+  const on = $('dock').classList.toggle('open');
+  $('btn-more').setAttribute('aria-expanded', on); $('btn-more').setAttribute('aria-pressed', on); refit();
+});
+$('exposure').addEventListener('input', () => setExposure(parseFloat($('exposure').value)));
 
-    // Build desktop roster + mobile pill strip
-    function buildRoster() {
-      const list = document.getElementById('roster-list');
-      const strip = document.getElementById('mobile-strip');
-      CHARACTERS.forEach((c, idx) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = `char-btn-${c.id}`;
-        btn.className = 'roster-item';
-        btn.dataset.charId = c.id;
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k >= '1' && k <= '9' && CHARACTERS[k - 1]) select(CHARACTERS[k - 1].id);
+  else if (k === 'arrowright') step(1);
+  else if (k === 'arrowleft') step(-1);
+  else if (k === ' ') { e.preventDefault(); setSpin(!spin); }
+  else if (k === 'r') setRef(document.body.classList.contains('no-ref'));
+});
+addEventListener('keyup', e => { if (e.key === ' ' && e.target.tagName === 'BUTTON') e.preventDefault(); });
 
-        const cv = document.createElement('canvas');
-        cv.className = 'thumb-cv';
-        cv.width = 68;
-        cv.height = 84;
-        getRefBitmap(c).then(bmp => {
-          const ctx = cv.getContext('2d');
-          const scale = Math.max(cv.width / bmp.width, cv.height / bmp.height);
-          const sw = cv.width / scale, sh = cv.height / scale;
-          ctx.drawImage(bmp, (bmp.width - sw)*0.5, 0, sw, sh, 0, 0, cv.width, cv.height);
-        }).catch(() => {});
+// ---------------------------------------------------------------- orbit, zoom, pan
+const pointers = new Map(), clampDist = d => Math.max(0.16, Math.min(8, d));
+let pinch = 0;
+function pan(dx, dy) {
+  const s = 2 * cam.dist * Math.tan(FOV / 2) / innerHeight, y = cam.yaw + cam.sway;
+  cam.target[0] -= Math.cos(y) * dx * s; cam.target[2] += Math.sin(y) * dx * s; cam.target[1] += dy * s;
+}
+const spread = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointerdown', e => {
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic event */ }
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey });
+  if (pointers.size === 2) pinch = spread();
+});
+canvas.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  if (!dx && !dy) return;
+  p.x = e.clientX; p.y = e.clientY; touch();
+  if (pointers.size === 2) { const d = spread(); cam.dist = clampDist(cam.dist * pinch / Math.max(d, 1)); pinch = d; pan(dx / 2, dy / 2); }
+  else if (p.pan) pan(dx, dy);
+  else { cam.yaw -= dx * 0.0075; cam.pitch += dy * 0.0065; cam.vyaw = -dx * 0.0075; cam.vpitch = dy * 0.0065; p.t = performance.now(); }
+});
+const release = e => { const p = pointers.get(e.pointerId); if (p && performance.now() - (p.t || 0) > 60) cam.vyaw = cam.vpitch = 0; pointers.delete(e.pointerId); };
+canvas.addEventListener('pointerup', release);
+canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('wheel', e => { e.preventDefault(); touch(); cam.vdist += Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 30 : e.deltaY)) * 0.00022 * cam.dist; }, { passive: false });
+canvas.addEventListener('dblclick', () => setView('front'));
 
-        const info = document.createElement('div');
-        info.className = 'min-w-0 flex-1';
-        info.innerHTML = `
-          <div class="flex items-center justify-between gap-1">
-            <span class="text-xs font-medium truncate text-[var(--foreground)]">${c.name}</span>
-            <span class="kbd-hint">${idx + 1}</span>
-          </div>
-          <div class="flex items-center gap-1.5 mt-0.5 text-xs text-[var(--muted-foreground)]">
-            <span>${c.sizeMb} MB</span>
-            ${c.badge ? `<span class="badge-fix">${c.badge}</span>` : ''}
-          </div>
-        `;
-        btn.appendChild(cv);
-        btn.appendChild(info);
-        btn.addEventListener('click', () => selectCharacter(c.id, { resetCamera: true }));
-        list.appendChild(btn);
+// ---------------------------------------------------------------- render loop
+const proj = M4.create(), viewM = M4.create(), vp = M4.create();
+let last = performance.now(), pace = 16, scale = 1, still = 0;
+// Slow GPUs get a lower resolution while the picture moves and the full one as soon as it stops.
+function fitCanvas(moving) {
+  if (moving && pace > 45) { scale = Math.max(0.4, scale * 0.8); pace = 25; }
+  const d = Math.min(devicePixelRatio || 1, 2) * (moving ? scale : 1), w = Math.max(1, Math.round(innerWidth * d)), h = Math.max(1, Math.round(innerHeight * d));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+}
 
-        const pill = document.createElement('button');
-        pill.type = 'button';
-        pill.className = 'mobile-pill';
-        pill.dataset.charId = c.id;
-        pill.textContent = c.badge ? `${c.name} ★` : c.name;
-        pill.addEventListener('click', () => selectCharacter(c.id, { resetCamera: true }));
-        strip.appendChild(pill);
-      });
-    }
+function animate(now, dt) {
+  if (tween) {
+    const u = Math.min(1, (now - tween.t0) / tween.dur), e = u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2, { a, b } = tween;
+    for (const k of ['yaw', 'pitch', 'dist']) cam[k] = a[k] + (b[k] - a[k]) * e;
+    cam.target = a.target.map((v, i) => v + (b.target[i] - v) * e);
+    if (u >= 1) { tween = null; exposeState(); }
+    return true;
+  }
+  let moved = false;
+  if (spin && !pointers.size && gpu) {
+    if (!isClose()) cam.yaw += dt * 0.34;
+    else if (!touched) { cam.phase += dt * 0.7; cam.sway = 0.24 * Math.sin(cam.phase); }   // close views rock gently instead of turning away
+    moved = isClose() ? !touched : true;
+  }
+  if (!pointers.size && Math.abs(cam.vyaw) + Math.abs(cam.vpitch) > 1e-5) { cam.yaw += cam.vyaw; cam.pitch += cam.vpitch; const k = Math.pow(0.002, dt); cam.vyaw *= k; cam.vpitch *= k; moved = true; }
+  if (Math.abs(cam.vdist) > 1e-5) { cam.dist = clampDist(cam.dist + cam.vdist); cam.vdist *= Math.pow(0.0004, dt); moved = true; }
+  cam.pitch = Math.max(-0.35, Math.min(1.35, cam.pitch));
+  return moved;
+}
 
-    // Orbit / Zoom / Pan pointer + multi-touch events
-    const pointers = new Map();
-    let lastPinchDist = 0;
+function render(now) {
+  requestAnimationFrame(render);
+  const before = last, dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const moving = animate(now, dt) || pointers.size > 0;
+  if (moving) { if (!still) pace += (Math.min(now - before, 200) - pace) * 0.12; still = 0; } else { if (!dirty && still) return; still = 1; }
+  dirty = false;
+  fitCanvas(moving);
 
-    canvas.addEventListener('contextmenu', e => e.preventDefault());
-    canvas.addEventListener('pointerdown', e => {
-      canvas.setPointerCapture(e.pointerId);
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button });
-      camTween = null;
-      if (pointers.size === 2) {
-        const pts = [...pointers.values()];
-        lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      }
-    });
+  const yaw = cam.yaw + cam.sway, cp = Math.cos(cam.pitch), t = cam.target, W = innerWidth, H = innerHeight, f = freeArea(), L = LIGHTING[light], accent = hexToLinear(active.accent);
+  const eye = [t[0] + Math.sin(yaw) * cp * cam.dist, t[1] + Math.sin(cam.pitch) * cam.dist, t[2] + Math.cos(yaw) * cp * cam.dist];
+  const ox = (f.l + f.r) / W - 1, oy = 1 - (f.t + f.b) / H;
+  M4.perspective(proj, FOV, W / H, 0.03, 40);
+  proj[8] = -ox; proj[9] = -oy;                // aim at the middle of the uncovered area
+  M4.lookAt(viewM, eye, t, [0, 1, 0]);
+  M4.multiply(vp, proj, viewM);
 
-    canvas.addEventListener('pointermove', e => {
-      const prev = pointers.get(e.pointerId);
-      if (!prev) return;
-      const dx = e.clientX - prev.x;
-      const dy = e.clientY - prev.y;
-      prev.x = e.clientX; prev.y = e.clientY;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  gl.useProgram(bg.p);
+  gl.uniform3fv(bg.u.uTop, L.bgTop); gl.uniform3fv(bg.u.uBot, L.bgBot); gl.uniform3fv(bg.u.uAccent, accent);
+  gl.uniform2f(bg.u.uRes, canvas.width, canvas.height); gl.uniform2f(bg.u.uFocus, ox / 2 + 0.5, oy / 2 + 0.5); gl.uniform1f(bg.u.uDpr, canvas.width / W);
+  gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+  if (!gpu) return;
+  const m = gpu.mesh, wire = shade === 'wire';
 
-      if (pointers.size === 2) {
-        const pts = [...pointers.values()];
-        const d = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        if (lastPinchDist > 0) {
-          cam.dist = Math.max(0.24, Math.min(5.5, cam.dist * (lastPinchDist / Math.max(d, 1))));
-        }
-        lastPinchDist = d;
-        const panScale = cam.dist * 0.0012;
-        const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
-        cam.target[0] -= rx * dx * panScale * 0.5;
-        cam.target[2] -= rz * dx * panScale * 0.5;
-        cam.target[1] += dy * panScale * 0.5;
-        return;
-      }
+  gl.useProgram(pbr.p);
+  const u = pbr.u;
+  gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform3fv(u.uCamPos, eye);
+  gl.uniform1i(u.uShadeMode, { pbr: 0, clay: 1, normals: 2, wire: 3 }[shade]);
+  gl.uniform1f(u.uExposure, exposure); gl.uniform1f(u.uEmissiveStrength, active.emissiveStrength);
+  for (const k of ['envInt', 'hemiInt', 'keyInt', 'fillInt', 'rimInt']) gl.uniform1f(u['u' + k[0].toUpperCase() + k.slice(1)], L[k]);
+  for (const k of ['hemiSky', 'hemiGnd', 'keyDir', 'keyCol', 'fillDir', 'fillCol', 'rimDir', 'rimCol']) gl.uniform3fv(u['u' + k[0].toUpperCase() + k.slice(1)], L[k]);
+  [['uAlbedo', gpu.albedo], ['uNormal', gpu.normal], ['uORM', gpu.orm], ['uEmissive', gpu.emissive]].forEach(([n, tex], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u[n], i); });
+  if (wire) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); }
+  gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
+  gl.disable(gl.POLYGON_OFFSET_FILL);
 
-      if (prev.button === 2 || e.shiftKey) {
-        const panScale = cam.dist * 0.0014;
-        const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
-        cam.target[0] -= rx * dx * panScale;
-        cam.target[2] -= rz * dx * panScale;
-        cam.target[1] += dy * panScale;
-      } else {
-        cam.vyaw -= dx * 0.0072;
-        cam.vpitch += dy * 0.0062;
-      }
-    });
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  if (wire) {
+    gl.useProgram(line.p);
+    gl.uniformMatrix4fv(line.u.uVP, false, vp); gl.uniform4f(line.u.uColor, 0.75, 0.83, 0.97, 0.6);
+    gl.bindVertexArray(m.wireVao); gl.drawElements(gl.LINES, m.wireCount, gl.UNSIGNED_SHORT, 0);
+  }
+  gl.depthMask(false);
+  gl.useProgram(ped.p);
+  gl.uniformMatrix4fv(ped.u.uVP, false, vp); gl.uniform3f(ped.u.uCenter, m.center[0], m.min[1] - 0.001, m.center[2]); gl.uniform1f(ped.u.uRadius, m.floor); gl.uniform3fv(ped.u.uAccent, accent);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m.shadow); gl.uniform1i(ped.u.uShadow, 0);
+  gl.bindVertexArray(pedVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.depthMask(true); gl.disable(gl.BLEND);
+  gl.bindVertexArray(null);
+}
 
-    function releasePointer(e) {
-      pointers.delete(e.pointerId);
-      if (pointers.size < 2) lastPinchDist = 0;
-    }
-    canvas.addEventListener('pointerup', releasePointer);
-    canvas.addEventListener('pointercancel', releasePointer);
-
-    canvas.addEventListener('wheel', e => {
-      e.preventDefault();
-      camTween = null;
-      cam.vdist += e.deltaY * 0.0016 * cam.dist;
-    }, { passive: false });
-
-    canvas.addEventListener('dblclick', () => transitionCamera('front'));
-
-    // UI event wiring
-    document.querySelectorAll('[data-cam]').forEach(b => b.addEventListener('click', () => transitionCamera(b.dataset.cam)));
-    document.querySelectorAll('[data-shade]').forEach(b => b.addEventListener('click', () => setShading(b.dataset.shade)));
-    document.querySelectorAll('[data-light]').forEach(b => b.addEventListener('click', () => setLighting(b.dataset.light)));
-    document.getElementById('btn-spin').addEventListener('click', toggleSpin);
-    document.getElementById('btn-ref').addEventListener('click', toggleRef);
-    document.getElementById('btn-ref-close').addEventListener('click', toggleRef);
-    document.getElementById('btn-raw').addEventListener('click', toggleRaw);
-    document.getElementById('btn-collapse').addEventListener('click', () => document.body.classList.add('roster-collapsed'));
-    document.getElementById('btn-reopen').addEventListener('click', () => document.body.classList.remove('roster-collapsed'));
-
-    const expSlider = document.getElementById('exposure-slider');
-    expSlider.addEventListener('input', () => {
-      exposure = parseFloat(expSlider.value);
-      document.getElementById('exposure-val').textContent = exposure.toFixed(2);
-    });
-
-    window.addEventListener('keydown', e => {
-      if (e.target && ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
-      if (e.key >= '1' && e.key <= '9') {
-        const c = CHARACTERS[parseInt(e.key, 10) - 1];
-        if (c) selectCharacter(c.id, { resetCamera: true });
-      } else if (e.key === 'ArrowRight') {
-        const idx = (CHARACTERS.findIndex(c => c.id === activeChar.id) + 1) % CHARACTERS.length;
-        selectCharacter(CHARACTERS[idx].id, { resetCamera: true });
-      } else if (e.key === 'ArrowLeft') {
-        const idx = (CHARACTERS.findIndex(c => c.id === activeChar.id) - 1 + CHARACTERS.length) % CHARACTERS.length;
-        selectCharacter(CHARACTERS[idx].id, { resetCamera: true });
-      } else if (e.code === 'Space') {
-        e.preventDefault(); toggleSpin();
-      } else if (e.key.toLowerCase() === 'r') {
-        toggleRef();
-      } else if (e.key.toLowerCase() === 'b') {
-        toggleRaw();
-      }
-    });
-
-    // Resize & Render loop
-    const proj = M4.create();
-    const view = M4.create();
-    const vp = M4.create();
-    let lastTime = performance.now();
-
-    function resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(1, Math.floor(window.innerWidth * dpr));
-      const h = Math.max(1, Math.floor(window.innerHeight * dpr));
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
-      gl.viewport(0, 0, canvas.width, canvas.height);
-    }
-    window.addEventListener('resize', resize);
-    resize();
-
-    function render(now) {
-      requestAnimationFrame(render);
-      const dt = Math.min(0.05, (now - lastTime) * 0.001);
-      lastTime = now;
-
-      if (camTween) {
-        const u = Math.min(1, (now - camTween.t0) / camTween.dur);
-        const e = 1 - Math.pow(1 - u, 3);
-        cam.yaw = camTween.sy + (camTween.ey - camTween.sy) * e;
-        cam.pitch = camTween.sp + (camTween.ep - camTween.sp) * e;
-        cam.dist = camTween.sd + (camTween.ed - camTween.sd) * e;
-        cam.target[0] = camTween.st[0] + (camTween.et[0] - camTween.st[0]) * e;
-        cam.target[1] = camTween.st[1] + (camTween.et[1] - camTween.st[1]) * e;
-        cam.target[2] = camTween.st[2] + (camTween.et[2] - camTween.st[2]) * e;
-        if (u >= 1) camTween = null;
-      } else {
-        if (autoSpin && pointers.size === 0) cam.yaw += dt * 0.34;
-        cam.yaw += cam.vyaw;
-        cam.pitch = Math.max(-0.55, Math.min(1.25, cam.pitch + cam.vpitch));
-        cam.dist = Math.max(0.24, Math.min(5.5, cam.dist + cam.vdist));
-        const damp = Math.pow(0.0015, dt);
-        cam.vyaw *= damp; cam.vpitch *= damp; cam.vdist *= damp;
-      }
-
-      const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-      const eye = [
-        cam.target[0] + Math.sin(cam.yaw) * cp * cam.dist,
-        cam.target[1] + sp * cam.dist,
-        cam.target[2] + Math.cos(cam.yaw) * cp * cam.dist,
-      ];
-
-      M4.perspective(proj, 34 * Math.PI / 180, canvas.width / Math.max(1, canvas.height), 0.02, 40.0);
-      M4.lookAt(view, eye, cam.target, [0, 1, 0]);
-      M4.multiply(vp, proj, view);
-
-      const L = LIGHTING[activeLight];
-
-      // 1. Studio backdrop gradient
-      gl.disable(gl.DEPTH_TEST);
-      gl.disable(gl.BLEND);
-      gl.useProgram(bgProg);
-      gl.uniform3fv(bgLocs.uTop, L.bgTop);
-      gl.uniform3fv(bgLocs.uBot, L.bgBot);
-      gl.uniform1f(bgLocs.uLightMode, isLightTheme ? 1.0 : 0.0);
-      gl.bindVertexArray(emptyVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-      gl.clear(gl.DEPTH_BUFFER_BIT);
-      gl.enable(gl.DEPTH_TEST);
-
-      if (activeGPU) {
-        const mesh = (showRaw && activeGPU.rawMesh) ? activeGPU.rawMesh : activeGPU.mesh;
-        const pedRadius = Math.max(0.55, Math.hypot(mesh.size[0], mesh.size[2]) * 0.95);
-
-        // 2. Pedestal & soft contact shadow
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        gl.depthMask(false);
-        gl.useProgram(pedProg);
-        gl.uniformMatrix4fv(pedLocs.uVP, false, vp);
-        gl.uniform3f(pedLocs.uCenter, mesh.center[0], mesh.bmin[1] - 0.002, mesh.center[2]);
-        gl.uniform1f(pedLocs.uRadius, pedRadius);
-        gl.uniform1f(pedLocs.uLightMode, isLightTheme ? 1.0 : 0.0);
-        gl.bindVertexArray(pedVao);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        gl.depthMask(true);
-        gl.disable(gl.BLEND);
-
-        // 3. Character mesh
-        const isWire = activeShade === 'wire';
-        const shadeIdx = isWire ? 3 : (showRaw ? 4 : (activeShade === 'pbr' ? 0 : (activeShade === 'clay' ? 1 : 2)));
-
-        gl.useProgram(pbrProg);
-        gl.uniformMatrix4fv(pbrLocs.uVP, false, vp);
-        gl.uniform3fv(pbrLocs.uCamPos, eye);
-        gl.uniform1i(pbrLocs.uShadeMode, shadeIdx);
-        gl.uniform1f(pbrLocs.uExposure, exposure);
-        gl.uniform1f(pbrLocs.uEnvInt, L.envInt);
-        gl.uniform3fv(pbrLocs.uHemiSky, L.hemiSky);
-        gl.uniform3fv(pbrLocs.uHemiGnd, L.hemiGnd);
-        gl.uniform1f(pbrLocs.uHemiInt, L.hemiInt);
-        gl.uniform3fv(pbrLocs.uKeyDir, L.keyDir);
-        gl.uniform3fv(pbrLocs.uKeyCol, L.keyCol);
-        gl.uniform1f(pbrLocs.uKeyInt, L.keyInt);
-        gl.uniform3fv(pbrLocs.uFillDir, L.fillDir);
-        gl.uniform3fv(pbrLocs.uFillCol, L.fillCol);
-        gl.uniform1f(pbrLocs.uFillInt, L.fillInt);
-        gl.uniform3fv(pbrLocs.uRimDir, L.rimDir);
-        gl.uniform3fv(pbrLocs.uRimCol, L.rimCol);
-        gl.uniform1f(pbrLocs.uRimInt, L.rimInt);
-        gl.uniform1f(pbrLocs.uEmissiveStrength, activeChar.emissiveStrength || 1.0);
-
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, activeGPU.albedo);
-        gl.uniform1i(pbrLocs.uAlbedo, 0);
-
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, activeGPU.normal);
-        gl.uniform1i(pbrLocs.uNormal, 1);
-
-        gl.activeTexture(gl.TEXTURE2);
-        gl.bindTexture(gl.TEXTURE_2D, activeGPU.orm);
-        gl.uniform1i(pbrLocs.uORM, 2);
-
-        gl.activeTexture(gl.TEXTURE3);
-        gl.bindTexture(gl.TEXTURE_2D, activeGPU.emissive || blackTex);
-        gl.uniform1i(pbrLocs.uEmissive, 3);
-        gl.uniform1i(pbrLocs.uHasEmissive, activeGPU.emissive ? 1 : 0);
-
-        if (isWire) {
-          gl.enable(gl.POLYGON_OFFSET_FILL);
-          gl.polygonOffset(1.0, 1.0);
-        }
-        gl.bindVertexArray(mesh.vao);
-        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
-        if (isWire) {
-          gl.disable(gl.POLYGON_OFFSET_FILL);
-          gl.enable(gl.BLEND);
-          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-          gl.useProgram(wireProg);
-          gl.uniformMatrix4fv(wireLocs.uVP, false, vp);
-          gl.uniform3f(wireLocs.uColor, 0.72, 0.80, 0.94);
-          gl.bindVertexArray(mesh.wireVao);
-          gl.drawElements(gl.LINES, mesh.wireCount, gl.UNSIGNED_SHORT, 0);
-          gl.disable(gl.BLEND);
-        }
-      }
-      gl.bindVertexArray(null);
-    }
-
-    // Boot
-    buildRoster();
-    selectCharacter('miles_morales', { resetCamera: true, instant: true });
-    requestAnimationFrame(render);
-  </script>
+// ---------------------------------------------------------------- start
+if (isSmall()) setRef(false); else setRef(true);
+setSpin(spin); setShade('pbr'); setLight('studio');
+refit();
+addEventListener('resize', refit);
+const fromHash = () => { const id = location.hash.slice(1); return CHARACTERS.some(c => c.id === id) ? id : null; };
+addEventListener('hashchange', () => { const id = fromHash(); if (id && id !== active.id) select(id); });
+select(fromHash() || CHARACTERS[0].id, { instant: true });
+requestAnimationFrame(render);
+</script>
 </body>
 </html>

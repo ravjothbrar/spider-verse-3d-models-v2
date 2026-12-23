@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GLB load test</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 0; background: #20242c; }</style>
+<script type="importmap">{ "imports": {
+  "three": "/pipeline/threejs_test/node_modules/three/build/three.module.js",
+  "three/addons/": "/pipeline/threejs_test/node_modules/three/examples/jsm/" } }</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const W = 480, H = 640;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+
+window.testModel = async url => {
+  const gltf = await new GLTFLoader().loadAsync(url);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xff00ff);   // key colour: anything else in the frame is the model
+  scene.environment = env;
+  const key = new THREE.DirectionalLight(0xffffff, 2);
+  key.position.set(1, 2, 3);
+  scene.add(key, gltf.scene);
+
+  const box = new THREE.Box3().setFromObject(gltf.scene);
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const cam = new THREE.PerspectiveCamera(30, W / H, 0.01, 50);
+  cam.position.set(c.x, c.y, box.max.z + 0.58 * Math.max(s.y, s.x * H / W) / Math.tan(Math.PI / 12));
+  cam.lookAt(c);
+
+  const r = { tris: 0, meshes: 0, attributes: [], textures: {}, minY: box.min.y, size: s.toArray() };
+  gltf.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const g = o.geometry, m = o.material;
+    r.meshes++;
+    r.tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+    r.attributes.push(Object.keys(g.attributes));
+    const slots = { albedo: m.map, normal: m.normalMap, roughness: m.roughnessMap, metalness: m.metalnessMap, emissive: m.emissiveMap };
+    for (const [k, t] of Object.entries(slots)) r.textures[k] = t && t.image ? [t.image.width, t.image.height] : null;
+  });
+
+  renderer.render(scene, cam);
+  const gl = renderer.getContext(), px = new Uint8Array(W * H * 4);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const [br, bg, bb] = px;                        // corner pixel = background
+  let hit = 0, sum = 0, sum2 = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    if (Math.abs(px[i] - br) + Math.abs(px[i + 1] - bg) + Math.abs(px[i + 2] - bb) < 12) continue;
+    const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+    hit++; sum += l; sum2 += l * l;
+  }
+  r.coverage = hit / (W * H);
+  r.contrast = hit ? Math.sqrt(Math.max(0, sum2 / hit - (sum / hit) ** 2)) : 0;
+  r.glError = gl.getError();
+  return r;
+};
+window.ready = true;
+</script>
+</body>
+</html>

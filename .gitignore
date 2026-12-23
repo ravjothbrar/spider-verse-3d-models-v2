@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 node_modules/
+pipeline/.cache/
+pipeline/threejs_test/package-lock.json

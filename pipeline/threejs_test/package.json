@@ -1,0 +1,7 @@
+{
+  "name": "glb-load-test",
+  "private": true,
+  "type": "commonjs",
+  "scripts": { "test": "node test.js" },
+  "dependencies": { "three": "0.188.0" }
+}
