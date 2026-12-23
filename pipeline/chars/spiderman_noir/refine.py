@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """In-place refinement of models/spiderman_noir.glb: straighten ragged creases, rebuild all textures from sculpt-derived regions.
-Topology and UVs are untouched.   python3 pipeline/chars/spiderman_noir/refine.py [input.glb] [output.glb]
+Triangles and UVs are untouched; hard creases get their own vertex normals.   python3 pipeline/chars/spiderman_noir/refine.py [input.glb] [output.glb]
 Default input is the committed GLB (git show bb14404:models/spiderman_noir.glb). Units are metres; picks are (view az, x mm, y mm[, elev])."""
 import os, subprocess, sys, tempfile
 from pathlib import Path
@@ -120,9 +120,9 @@ SEEDS=dict(
  vest=[(0,0,850),(0,-50,800),(0,0,700),(0,-20,888),(0,-55,700),(0,10,670)],
  belt=[(0,0,636),(0,-50,636),(0,15,636)],
  buckle=[(0,-74,636),(0,-80,628),(0,-68,645)],
- legs=[(0,-30,600),(0,10,560),(0,-80,400),(0,-100,200),(0,-110,60),(0,120,60),(180,120,60),(180,-110,60),(0,35,440),(270,45,490),(0,12,490),(270,84,430),(270,84,370),(0,60,300),(0,80,230),(180,115,140),(180,-105,140),(0,-55,540),(0,-130,25),(0,130,25),(180,105,28),(180,-135,28),(0,-160,25),(0,130,32)],
+ legs=[(330,-120,300),(330,-115,280),(330,-125,270),(330,-122,320),(0,-30,600),(0,10,560),(0,-80,400),(0,-100,200),(0,-110,60),(0,120,60),(180,120,60),(180,-110,60),(0,35,440),(270,45,490),(0,12,490),(270,84,430),(270,84,370),(0,60,300),(0,80,230),(180,115,140),(180,-105,140),(0,-55,540),(0,-130,25),(0,130,25),(180,105,28),(180,-135,28),(0,-160,25),(0,130,32)],
  coat=[(0,70,700),(0,60,500),(0,150,250),(0,-100,700),(0,-140,400),(0,-200,200),(180,0,700),(180,0,400),(180,60,300),(180,-100,300),(180,0,900),(90,0,400),(270,0,400),(90,-60,450),(90,-50,330),(90,-70,250),(90,-48,430),(90,-50,560),(30,72,600),(90,-45,500),(90,-37,500),(90,-37,550),(90,-37,470),(90,-10,640),(0,110,890),(0,-105,780),(0,-105,700),(0,-107,640),(320,-70,760),(320,-80,840),(0,92,740),(0,95,680),(0,90,620),(90,20,900),(180,-110,890),(180,-125,893),(180,-112,875),(180,-118,878),(180,-120,868),(180,60,870),(180,-90,870),(180,60,800),(180,-60,800),(0,80,800),(270,-20,860),(180,90,760),(180,-90,760),(90,0,180),(180,140,250),(180,-160,250)],
- lining=[(0,-10,300),(0,20,200),(0,-20,400),(0,10,350),(0,50,190),(0,-155,200),(0,48,330),(0,55,250),(0,57,300),(0,60,285),(0,64,262),(0,68,232),(0,66,212),(0,-82,750),(0,-80,700),(330,-50,700),(30,-95,760),(0,-82,590),(0,-102,480),(0,-118,420)],
+ lining=[(330,28,340),(330,28,400),(330,28,300),(330,32,415),(0,64,290),(0,62,297),(0,65,280),(0,-10,300),(0,20,200),(0,-20,400),(0,10,350),(0,50,190),(0,-155,200),(0,48,330),(0,55,250),(0,57,300),(0,60,285),(0,64,262),(0,68,232),(0,66,212),(0,-82,750),(0,-80,700),(330,-50,700),(30,-95,760),(0,-82,590),(0,-102,480),(0,-118,420)],
  collar=[(0,-110,960),(0,-120,880),(0,80,980),(0,60,870),(180,-105,985),(180,-110,970),(270,-38,970),(270,-38,1000),(0,88,1005),(180,-96,990),(180,-93,1000),(180,-95,980),(60,20,1008),(180,0,980),(180,60,980),(180,-60,980),(90,0,960),(270,-60,960),(0,-80,900),(0,45,880),(0,90,985),(0,-155,874),(0,-165,872),(40,52,1000),(40,60,1020),(60,25,1013),(40,35,975),(40,45,995),(90,-40,1008),(90,-60,995),(90,-60,970),(90,-75,940),(90,-70,932),(320,-90,1000)],
  lens=[(0,-28,972),(0,25,972),(270,50,980),(90,-50,985),(0,-28,985,-25),(0,25,985,-25)],
  sole=[(0,-150,8),(0,-100,9),(0,-130,6),(0,120,10),(0,135,8),(180,105,8),(180,-135,8),(0,-190,10),(270,85,6),(270,110,7),(270,70,5),(90,15,8),(90,35,8),(90,-100,8),(90,-60,10)],
@@ -170,7 +170,42 @@ def tube(P, sel, ys, h):
 class Painter:
     def __init__(s, src):
         g = s.g = GLB(src); s.W = g.weld[g.F]; s.U = geometry(g.U.astype(float), s.W); g.set_positions(s.U)
-        s.C = s.U[s.W].mean(1); s.cn = split_normals(s.U, s.W, thresholds(s.C)); s.regions()
+        s.C = s.U[s.W].mean(1); s.regions(); s.fair(); g.set_positions(s.U); s.S = Seg(s.U, s.W); s.C = s.S.fc
+        s.cn = split_normals(s.U, s.W, thresholds(s.C)); s.unweld()
+
+    def fair(s, pairs=("band hat", "band head", "belt vest", "belt legs", "belt lining", "vest lining", "coat lining", "sleeve lining", "legs lining", "legs sole", "vest head", "coat collar", "vest collar")):
+        """Draw every material boundary as a fair curve (max 3 mm), carry the surrounding surface along, then iron band, belt and buckle."""
+        U0 = s.U.copy(); U = s.U; n = len(U); E = s.S.fe; bd = np.zeros(len(E), bool)
+        for q in pairs: bd |= s.border(*q.split())
+        e = E[bd]; deg = np.bincount(e.ravel(), minlength=n); on = deg == 2; B = sp.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (n, n)).tocsr(); B = sp.diags(1 / np.maximum(deg, 1)) @ B
+        for _ in range(60):                                                  # Taubin: removes the teeth without shrinking the curve
+            for k in (.5, -.52): U = U + k * on[:, None] * (B @ U - U)
+        d = U - U0; m = np.linalg.norm(d, axis=1, keepdims=True); d *= np.minimum(1, .003 / np.maximum(m, 1e-9)); fix = deg > 0
+        A = sp.coo_matrix((np.ones(2 * len(E)), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), (n, n)).tocsr(); A = sp.diags(1 / np.asarray(A.sum(1)).ravel()) @ A; D = d.copy()
+        for _ in range(25): D = np.where(fix[:, None], d, .93 * (A @ D))
+        U = U0 + D
+        for name, it in (("band", 40), ("belt", 30)):
+            v = np.zeros(n, bool); v[s.W[s.is_(name)].ravel()] = True; o = np.zeros(n, bool); o[s.W[~s.is_(name)].ravel()] = True; v &= ~o
+            for _ in range(it): U[v] = (A @ U)[v]
+        v = np.unique(s.W[s.is_("buckle") & (s.S.fn[:, 2] > -.3)]); y = U[v, 1]; hi, lo = np.percentile(y, 93), np.percentile(y, 7)      # square the buckle: level its top and bottom edges
+        U[v, 1] = np.where(y > hi - .002, hi + .15 * (y - hi), np.where(y < lo + .002, lo + .15 * (y - lo), y))
+        f0, a0, _ = fnv(U0, s.W); k = np.ones(n)                             # back off wherever a triangle would flip or collapse
+        for _ in range(40):
+            f1, a1, _ = fnv(U0 + k[:, None] * (U - U0), s.W); bad = ((f1 * f0).sum(1) < .1) & (a0 > 1e-8) | (a1 < np.minimum(.15 * a0, 2e-8)); bad &= (k[s.W] > 0).any(1)
+            if not bad.any(): break
+            k[np.unique(s.W[bad])] *= .6; k[k < .05] = 0
+        U = U0 + k[:, None] * (U - U0); print("guarded", int((k < 1).sum()), "left", int(bad.sum()))
+        U[:, 1] -= U[:, 1].min(); s.U = U; print("fair", len(e), "edges, max mm", (np.linalg.norm(U - U0, axis=1).max() * 1000).round(2))
+
+    def unweld(s):
+        """Give hard creases their own vertex normals. Triangles, positions and UVs are unchanged; only attribute vertices are duplicated."""
+        g = s.g; c = g.F.ravel(); q = np.round(s.cn.reshape(-1, 3), 3); _, i, inv = np.unique(np.column_stack([c, q]), axis=0, return_index=True, return_inverse=True); v = c[i]; j = g.j
+        g.P, g.UV, g.T, g.weld = g.P[v], g.UV[v], g.T[v], g.weld[v]; g.N = s.cn.reshape(-1, 3)[i].astype(np.float32); g.F = inv.reshape(-1, 3).astype(np.int64); at = g.prim["attributes"]
+        g.tangents()
+        def put(k, x, ct): a = j["accessors"][k]; a["componentType"], a["count"] = ct, len(x); a.pop("byteOffset", None); a.pop("min", None); a.pop("max", None); g.views[a["bufferView"]] = bytearray(x.tobytes()); j["bufferViews"][a["bufferView"]].pop("byteStride", None)
+        assert len({j["accessors"][k]["bufferView"] for k in [*at.values(), g.prim["indices"]]}) == len(at) + 1
+        for k, x in (("POSITION", g.P), ("NORMAL", g.N), ("TEXCOORD_0", g.UV), ("TANGENT", g.T)): put(at[k], x.astype(np.float32), 5126)
+        put(g.prim["indices"], g.F.ravel().astype(np.uint32)[:, None], 5125); print("vertices", len(v))
 
     def regions(s):
         S = s.S = Seg(s.U, s.W); seeds = {k: [i for i in (S.hit(*q) for q in v) if i is not None] for k, v in SEEDS.items()}
@@ -255,7 +290,7 @@ class Painter:
         uv = np.einsum('ijk,ij->ik', s.panels().astype(np.float32)[f], s.bc); k = np.nonzero(coat)[0]; a = s.coat_uv[1](p[k])
         for U_, lo in s.coat_uv[0]: q = abs(a) > 91 if lo > 80 else (abs(a) <= 91) & ((a >= 0) == (lo > -80)); uv[k[q]] = np.einsum('ijk,ij->ik', U_[f[k[q]]], s.bc[k[q]])
         P = .0043; a = np.stack([uv[:, 0] + uv[:, 1], uv[:, 0] - uv[:, 1]], 1) / np.sqrt(2) / P; d = np.linalg.norm(a - np.floor(a) - .5, axis=1) * P
-        base = np.select([cloth, vest, legs, head, hatm], [25, 27, 26, 21, 23], 20.); dot = np.select([cloth, vest, legs, head, hatm], [56, 60, 58, 62, 58], 20.)
+        base = np.select([cloth, vest, legs, head, hatm], [33, 28, 27, 21, 24], 20.); dot = np.select([cloth, vest, legs, head, hatm], [70, 62, 60, 62, 60], 20.)
         boot_y = np.where(x < 0, .239 + .024 * ss(-.128, -.07, x), .262 - .5 * (x - .075)); boot = legs & (y < boot_y); base[boot], dot[boot] = 13, 32
         h, r, th = (np.concatenate(q).astype(np.float32) for q in zip(*(hat(q) for q in np.array_split(p, 16)))); lx, lz = np.where(x < 0, -.103, .129), np.where(x < 0, -.084, .082); rad = np.hypot(x - lx, z - lz)
         g = np.zeros(N); g = np.where(cloth, ss(.45, .95, ny) * ss(.855, .885, y), g); g = np.where(boot, ss(.45, .9, ny) * ss(.040, .062, rad) * ss(.052, .036, y), g)
@@ -309,7 +344,7 @@ class Painter:
                 dt = tx - B(ax_) @ w; full = np.zeros(N); full[k] = ss(.0008, .0004, abs(dt + .0002)); put(full, 88); full[k] = st(dt, -.0040, 0); put(full, 11)
         cs = s.edge(cf(clothf & ~cuffy) & (s.S.cv > .45) & (s.S.l < .02) & (s.U[s.S.fe].mean(1)[:, 1] > .2)); arms = s.edge(s.border("coat", "sleeve") & (s.U[s.S.fe].mean(1)[:, 1] > .72)); d4, v4 = s.line(np.vstack([arms]), cloth, .006); put(ss(.0009, .0004, d4), 9); d5, v5 = s.line(s.edge(s.border("coat", "collar")), cloth, .006); put(ss(.0011, .0005, d5), 8)
         bk = s.backseam(); d6, v6 = s.line(bk, coat & (z < 0), .008); put(ss(.0008, .0004, d6), 9); put(st(d6, .0034, 0), 14)
-        be = s.edge(s.border("belt", "vest legs lining")); d7, v7 = s.line(be, belt, .01); put(ss(.0009, .0005, d7), 84); put(st(d7, .0034, 0), 40)
+        be = s.edge(s.border("belt", "vest legs lining")); d7, v7 = s.line(be, belt, .01); put(ss(.0010, .0004, d7), 9); put(st(d7, .0034, 0), 46)
         self_edges = s.edge(s.border("vest", "head")); d8, v8 = s.line(self_edges, vest | head, .012); put(ss(.0010, .0005, d8), 8); put(st(d8, .0085, 0) * vest, 11)
         so = s.edge(s.border("legs", "sole")); d9, v9 = s.line(so, legs | sole, .008); put(ss(.0009, .0004, d9), 4); put(st(d9, .0030, 0) * sole, 46)
         del v1, v4, v5, v6, v7, v8, v9, d3, d4, d5, d6, d7, d8, d9
