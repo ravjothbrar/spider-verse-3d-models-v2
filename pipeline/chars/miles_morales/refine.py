@@ -18,7 +18,7 @@ RES = 4096                 # albedo atlas; normal / ORM / emissive are stored at
 TEXEL = .000636 / 2        # metres per 4K texel
 ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 rgb = lambda h: np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], float)
-SUIT, KNIT, RED, WEB, INK, MAGENTA = rgb("090F25"), rgb("121B39"), rgb("DE1A20"), rgb("9AA3B4"), rgb("2A060B"), rgb("B0186E")
+SUIT, KNIT, RED, WEB, INK = rgb("090F25"), rgb("121B39"), rgb("DE1A20"), rgb("9AA3B4"), rgb("2A060B")
 X0 = -.0086                # symmetry plane of the head
 
 
@@ -99,7 +99,7 @@ class Painter:
         lam = lam + (.030 - lam) * ss(.050, .030, abs(y - .05)) * ss(.018, .030, y)
         lam = lam * (1 - hand) + .006 * hand; foot = y < .022; lam = np.where(foot, .010, lam); s.fair(s.diffuse(lam, 4)); s.N = s.vnorm()
         d = s.U - U0; s.U = U0 + .15 * d + .85 * s.N * (d * s.N).sum(1, keepdims=True)                                                    # move along the normal only: texel density stays put
-        s.N = s.vnorm(); s.slide(None, None, 40); s.head(U0)
+        s.N = s.vnorm(); s.slide(None, None, 60); s.head(U0)
         s.N = s.vnorm(); sd = s.lens(s.U)[0]; front = (s.U[:, 2] > .02) & (s.U[:, 1] > 1)                                                      # raised rim, gently domed lens
         s.U += s.N * (front * (.0010 * np.exp(-((sd + .0023) / .0036) ** 2)))[:, None]
         s.U[:, 1] -= s.U[:, 1].min(); print("max move mm", np.abs(s.U - U0).max() * 1000); s.g.set_positions(s.U); s.g.U = s.U.astype(np.float32); s.N = unit(s.diffuse(s.vnorm(), 3) * (1 - hand)[:, None] + s.vnorm() * hand[:, None]); s.g.N = s.N[s.g.weld].astype(np.float32); s.g.tangents()
@@ -121,12 +121,18 @@ class Painter:
         """Slide vertices along the surface until edges match their atlas length again (unfolds old relief walls, so texels are not stretched)."""
         a, b = s.E.T; key = lambda i, j: np.minimum(i, j) * s.n + np.maximum(i, j); uv = s.g.UV[s.g.F]; ek, el = np.concatenate([key(s.W[:, i], s.W[:, (i + 1) % 3]) for i in range(3)]), np.concatenate([np.linalg.norm(uv[:, i] - uv[:, (i + 1) % 3], axis=1) for i in range(3)])
         o = np.argsort(ek); u_, st = np.unique(ek[o], return_index=True); rest = np.maximum.reduceat(el[o], st) * 2048 * .000636; rest = rest[np.searchsorted(u_, key(a, b))]; deg = np.bincount(np.r_[a, b], minlength=s.n)
-        if w is None: l = np.linalg.norm(s.U[a] - s.U[b], axis=1); bad = (l > 2.2 * rest) & (l > .0008); w = np.zeros(s.n); w[s.E[bad].ravel()] = 1; print("stretched edges", bad.sum()); w = np.minimum(s.diffuse(w, 6) * 6, 1); w[s.U[:, 1] < .012] = 0
+        atl = uv * 2048 * .000636; hu = abs((atl[:, 1, 0] - atl[:, 0, 0]) * (atl[:, 2, 1] - atl[:, 0, 1]) - (atl[:, 1, 1] - atl[:, 0, 1]) * (atl[:, 2, 0] - atl[:, 0, 0]))
+        def squash():                                                        # triangles much taller in space than in the atlas: push the apex back towards the long side
+            T = s.U[s.W]; le = np.linalg.norm(T[:, [2, 0, 1]] - T[:, [1, 2, 0]], axis=2); k = le.argmax(1); i = np.arange(len(T)); h = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) / np.maximum(le[i, k], 1e-6); want = np.maximum(hu / np.maximum(np.linalg.norm(atl[i, (k + 1) % 3] - atl[i, (k + 2) % 3], axis=1), 1e-6), 5e-5)
+            A, B, C = T[i, k], T[i, (k + 1) % 3], T[i, (k + 2) % 3]; e = unit(C - B); d = (B + e * ((A - B) * e).sum(1, keepdims=True)) - A; bad = (h > 1.6 * want) & (h > 5e-4); f = d * (bad * np.clip(1 - 1.2 * want / np.maximum(h, 1e-6), 0, 1) * .5)[:, None]; dv = np.zeros((s.n, 3)); c = np.zeros(s.n) + 1e-9
+            for v, m in ((s.W[i, k], 1.), (s.W[i, (k + 1) % 3], -.5), (s.W[i, (k + 2) % 3], -.5)): np.add.at(dv, v, f * m); np.add.at(c, v, bad * 1.)
+            return dv / np.maximum(c, 1)[:, None], bad
+        if w is None: l = np.linalg.norm(s.U[a] - s.U[b], axis=1); bad = (l > 2.2 * rest) & (l > .0008); w = np.zeros(s.n); w[s.E[bad].ravel()] = 1; sq = squash()[1]; w[s.W[sq].ravel()] = 1; print("stretched edges / faces", bad.sum(), sq.sum()); w = np.minimum(s.diffuse(w, 6) * 6, 1); w[s.U[:, 1] < .012] = 0
         for _ in range(it):
-            e = s.U[b] - s.U[a]; l = np.linalg.norm(e, axis=1); q = e * (np.clip((l - .85 * rest) / np.maximum(l, 1e-5), -1, 1) * .5 + .04)[:, None]; dv = np.zeros((s.n, 3)); np.add.at(dv, a, q); np.add.at(dv, b, -q); dv *= (w / deg)[:, None]
+            e = s.U[b] - s.U[a]; l = np.linalg.norm(e, axis=1); q = e * (np.clip((l - .85 * rest) / np.maximum(l, 1e-5), -1, 1) * .5 + .04)[:, None]; dv = np.zeros((s.n, 3)); np.add.at(dv, a, q); np.add.at(dv, b, -q); dv = (dv / deg[:, None] + squash()[0]) * w[:, None]
             if project: s.U += dv; project()
             else: s.U += dv - s.N * (dv * s.N).sum(1, keepdims=True)
-        l = np.linalg.norm(s.U[a] - s.U[b], axis=1); print("  now", ((l > 2.2 * rest) & (l > .0008)).sum())
+        l = np.linalg.norm(s.U[a] - s.U[b], axis=1); print("  now", ((l > 2.2 * rest) & (l > .0008)).sum(), squash()[1].sum())
 
     def vnorm(s):
         t = s.U[s.W]; fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); n = np.zeros((s.n, 3))
@@ -243,20 +249,22 @@ class Painter:
         return d
 
     # ---- red graphics ------------------------------------------------------------------------------------------
-    def spray(s, sd, k=1., g_=.5):
-        """Sprayed edge: solid body, slightly wavering soft border, a little fine overspray."""
-        p = s.p; e = sd + k * (.0006 * s.n5 + .0003 * s.n2); m = ss(-.0009, .0009, e); g = ss(.35, .75, s.n1 + .55 * s.n2 - .62 * np.clip(-e / (.0035 * k), 0, 3) + .25); return np.maximum(m, g * ss(-.0045 * k, -.0004, e) * g_)
+    def spray(s, sd, k=1., g_=.0):
+        """Painted edge: solid body with a crisp, slightly wavering border (k = waver); g_ adds fine overspray specks."""
+        e = sd + k * (.00045 * s.n5 + .00020 * s.n2); m = ss(-1.5 * s.aa, 1.5 * s.aa, e); g = ss(.55, .75, s.n1 + .55 * s.n2 - .62 * np.clip(-e / .0025, 0, 3) + .15); return np.maximum(m, g * ss(-.003, -.0006, e) * g_)
 
     def emblem(s, drips=True):
         """Spider in a broken ring: strokes (x, y, radius) in reference pixels around the body centre, smooth-unioned into an SDF grid (0.2 mm)."""
         R = []; add = lambda V, n=10: R.append(spline(V, n))
         for q in (-1, 1):
-            add([(q * 61, 106, 6.2), (q * 57, 84, 5.6), (q * 60, 64, 5.8), (q * 74, 40, 7)]); add([(q * 12, 12, 8), (q * 40, 31, 5.4), (q * 66, 55, 5.6), (q * 90, 79, 5.6)]); add([(q * 12, 4, 8), (q * 42, 14, 5.2), (q * 70, 34, 6.5)])
-            add([(q * 14, -4, 7), (q * 45, -4, 5), (q * 76, -2, 7)]); add([(q * 14, -16, 8), (q * 31, -38, 6.4), (q * 35, -72, 6), (q * 33, -108, 6.6), (q * 33, -137, 8.2)]); add([(q * 6, 26, 6), (q * 9, 43, 4)], 6)
-        add([(0, 20, 17), (0, 2, 27), (0, -20, 23), (0, -30, 15)])
-        th = np.radians(np.linspace(112, -208, 120)); w = np.interp(np.degrees(th), [-208, -190, -150, -110, -90, -60, -35, -10, 15, 40, 75, 100, 112], [6, 7.5, 6.6, 5, 4.4, 5.4, 9.5, 11.5, 9.5, 6.5, 5.6, 5, 2]); R.append(np.stack([80 * np.cos(th), -14 + 95 * np.sin(th), w], 1))
-        for V in ([(-13, -38, 5), (-13, -50, 3)], [(-5, -40, 5), (-5, -56, 2.8)], [(3, -40, 5), (3, -52, 3)], [(11, -38, 5), (11, -60, 2.8)], [(3, -50, 2.4), (3, -86, 1.7), (3, -92, 2.4)], [(68, -50, 6), (66, -84, 3)], [(-70, -60, 4), (-70, -84, 2.6)]) if drips else (): add(V, 6)
-        g = np.arange(-160, 161, .4); X, Y = np.meshgrid(g, g); acc = np.zeros(X.shape); K = 3.2; best = np.full(X.shape, -999.)
+            add([(q * 58, 108, 4.6), (q * 56, 96, 6.6), (q * 54, 78, 6.4), (q * 58, 58, 6.2), (q * 66, 38, 6.4)])                      # claw that hooks into the ring
+            add([(q * 16, 17, 7), (q * 38, 32, 5.4), (q * 62, 54, 5.6), (q * 82, 77, 6.6), (q * 92, 89, 4.4)])                       # long upper leg, crosses the claw
+            add([(q * 20, 5, 6), (q * 44, 11, 4.6), (q * 70, 22, 5)]); add([(q * 20, -7, 6), (q * 48, -8, 4.6), (q * 74, -8, 5)])
+            add([(q * 17, -14, 8), (q * 33, -31, 6.4), (q * 39, -58, 6.0), (q * 37, -100, 6.4), (q * 36, -124, 7.6), (q * 36, -138, 7)]); add([(q * 6, 28, 7), (q * 9.5, 44, 4)], 6)   # lower leg runs out in a drip
+        add([(0, 20, 18), (0, 4, 30), (0, -14, 27), (0, -26, 19)])
+        th = np.radians(np.linspace(116, -212, 160)); w = np.interp(np.degrees(th), [-212, -200, -165, -130, -90, -50, -15, 15, 45, 75, 104, 116], [6, 7.6, 8.6, 6.8, 5.2, 6.8, 11, 10, 7.6, 7, 5.8, 1.5]); R.append(np.stack([79 * np.cos(th), -12 + 92 * np.sin(th), w], 1))
+        for x, y, r in ((-16, -54, 2.0), (-8, -63, 2.2), (0, -56, 2.0), (8, -86, 1.9), (16, -55, 2.0)) if drips else (): R.append(np.array([(x, -30, 5.0), (x, -42, 3.4), (x, y + 6, r), (x, y, r + .5)], float))     # evenly spaced drips, one long
+        g = np.arange(-160, 161, .4); X, Y = np.meshgrid(g, g); acc = np.zeros(X.shape); K = 1.5; best = np.full(X.shape, -999.)
         for V in R:
             f = np.full(X.shape, -999.)
             for a, b in zip(V, V[1:]):
@@ -282,7 +290,7 @@ class Painter:
         for sg in (1, -1):
             k = np.nonzero((part == (3 if sg > 0 else 4)))[0]; t, a, r = s.leg[sg](p[k], sg); hw = np.interp(t, [0, .004, .02, .06, .18, .23, .32, .42, .47], [-6, 0, 14, 30, 31, 31, 29, 30, 34]); lim = np.radians(hw - abs(a)) * np.maximum(r, .008); q = p[k] - s.leg[sg].ankle; f = q @ s.leg[sg].fr; inn = q @ np.cross(s.leg[sg].fr, [0, sg, 0]); w = ss(.045, .068, y[k])
             low = np.where(inn > 0, np.interp(y[k], [.0, .012, .03, .06], [.020, .017, .0095, .0075]) - abs(f + .002 - .004 * ss(.05, .02, y[k])), -.02); st[k] = lim * w + low * (1 - w)
-        out["stripe"] = s.spray(st, .9, .25); out["hand"] = s.spray(hand, 1.3)
+        out["stripe"] = s.spray(st, .7); out["hand"] = s.spray(hand, .9)
         so = np.full(N, -.05)
         for sg in (1, -1): k = np.nonzero((part == (3 if sg > 0 else 4)) & (y < .05))[0]; so[k] = .0125 - y[k]
         out["sole"] = s.spray(so, 1.); s.sd = dict(stripe=st, hand=hand, sole=so); return out
@@ -307,14 +315,16 @@ class Painter:
         s.limbs(); s.split(); s.harmonic(); s.raster(); p = s.p; x, y, z = p.T; N = len(p); s.armc, s.legc = {}, {}
         I = np.stack([s.tex(s.diffuse((s.part == i) * 1., 2)) for i in range(5)], 1); s.tp = I.argmax(1)
         s.n5, s.n2, s.n1 = noise(p, .006, 1), noise(p, .0017, 2), noise(p, .00075, 3)
-        d = s.webs(); wl = ss(.00072, .00036, d); R = s.reds(); sd, arc = s.lens(p); fr = (z > .02) & (y > 1.0); sd = np.where(fr, sd, -1); rimw = .0044
-        rim = ss(-rimw - .0002, -rimw + .0002, sd); lens = ss(-.0002, .0002, sd); wl = wl * (1 - rim); mg = ss(-.0011, -.0007, sd) * (1 - lens)
+        P, q = s.U[s.W], s.g.UV[s.g.F].astype(float) * RES; E1, E2, a, b = P[:, 1] - P[:, 0], P[:, 2] - P[:, 0], q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]; D = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]; D = np.where(abs(D) < 1e-6, 1e-6, D)[:, None]
+        fp = np.linalg.norm(np.stack([(E1 * b[:, 1:] - E2 * a[:, 1:]) / D, (E2 * a[:, :1] - E1 * b[:, :1]) / D], 1), axis=(1, 2)); s.aa = np.clip(.5 * fp[s.fid], .00018, .0008)          # half a texel in metres: edges soften instead of combing where the atlas is coarse
+        d = s.webs(); wl = ss(.00054 + s.aa, .00054 - s.aa, d); R = s.reds(); sd, arc = s.lens(p); fr = (z > .02) & (y > 1.0); sd = np.where(fr, sd, -1); rimw = .0044
+        rim = ss(-rimw - s.aa, -rimw + s.aa, sd); lens = ss(-s.aa, s.aa, sd); wl = wl * (1 - rim); 
         red = np.maximum.reduce(list(R.values())); graf = np.maximum(R["chest"], R["back"]); K = s.knit() * (1 - rim)
         al = np.tile(SUIT, (N, 1)); mix = lambda A, m, c: A + (np.asarray(c, float) - A) * (m[:, None] if np.ndim(A) > 1 else m)
         al = mix(al, K * .75, KNIT); al = mix(al, wl, WEB); al = mix(al, red, RED); al = al * (1 - .07 * red * (1 - K) )[:, None]
         hw = wl * ss(-.0005, .009, s.sd["hand"]); al = mix(al, hw * .9, INK); cr = s.crease() * R["hand"]; al = mix(al, cr * .85, INK)
         ro = np.full(N, .50) - .06 * K; ro = mix(ro, wl, .40); ro = mix(ro, red, .46); h = K * .000045 * (1 - .4 * red) + wl * .00010 * (1 - red) - hw * .00012
-        al = mix(al, rim, RED); al = mix(al, mg, MAGENTA); ro = mix(ro, rim, .34)
+        al = mix(al, rim, RED); ro = mix(ro, rim, .34)
         c = [(0, 246, 240, 240), (.014, 250, 246, 238), (.026, 226, 246, 238), (.036, 222, 236, 250), (.047, 240, 228, 250), (.058, 252, 240, 244), (.075, 236, 244, 252)]; c = np.array(c, float); q = arc + .10 * (y - 1.05); L = np.stack([np.interp(q, c[:, 0], gaussian_filter1d(c[:, k], .01)) for k in (1, 2, 3)], 1); L = 238 + (L - 238) * 1.15 - 4
         al = mix(al, lens, L); ro = mix(ro, lens, .16); h += .0004 * ss(-rimw - .0006, -rimw + .0006, sd) - .00048 * ss(-.0008, .0008, sd); em = lens[:, None] * L * .10; s.masks = dict(R=R, wl=wl, K=K); s.put(al, ro, h, em)
 
@@ -325,7 +335,7 @@ class Painter:
     def put(s, al, ro, h, em):
         g, m = s.g, s.mask; n = len(g.P); F = g.F; e = np.vstack([F[:, :2], F[:, 1:]]); fi = connected_components(sp.coo_matrix((np.ones(len(e)), e.T), (n, n)), False)[1][F[:, 0]]; I = np.full(m.shape, -1); I[m] = fi[s.fid]
         full = lambda v: grow(g.dilate(np.stack([s.grid(v[:, k]) for k in range(v.shape[1])], -1), m)); half = lambda a: a.reshape(RES // 2, 2, RES // 2, 2, 3).mean((1, 3))
-        t = s.U[s.W]; a3 = np.bincount(fi, np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) / 2); q = g.UV[F] * RES; ext = np.zeros(len(a3)); np.maximum.at(ext, fi, (q.max(1) - q.min(1)).max(1)); au = np.bincount(fi, abs(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])) / 2)
+        t = s.U[s.W]; a3 = np.bincount(fi, np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) / 2); q = g.UV[F] * RES; ext = np.zeros(len(a3)); np.maximum.at(ext, fi, (q.max(1) - q.min(1)).max(1)); au = np.bincount(fi, abs((q[:, 1, 0] - q[:, 0, 0]) * (q[:, 2, 1] - q[:, 0, 1]) - (q[:, 1, 1] - q[:, 0, 1]) * (q[:, 2, 0] - q[:, 0, 0])) / 2)
         thin = (a3 > 3e-7) & (au / np.maximum(ext, 1) < 3.5) & (ext < 80); S = np.isin(I, np.nonzero(thin)[0]); from_ = distance_transform_edt(~S, return_indices=True); ring = (from_[0] > 0) & (from_[0] < 1.5); src = from_[1][:, ring]; print("thin atlas slivers", thin.sum())
         def grow(A): A = A.copy(); A[ring] = A[src[0], src[1]]; return A       # one-texel margin around hairline islands so filtering does not pick up their neighbours
         g.set_image("albedo", full(al).clip(0, 255).round()); g.set_image("emissive", half(full(em)).clip(0, 255).round())
