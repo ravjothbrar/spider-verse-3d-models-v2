@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """In-place repaint of models/green_goblin.glb: every sculpted part is segmented, then painted with its own material.
-Topology and UVs are untouched.   python3 pipeline/chars/green_goblin/refine.py [--res 4096] [in.glb out.glb]
+Hard parts (glider, blades, buckles, frames) are planed flat with crisp edges; topology and UVs are untouched.   python3 pipeline/chars/green_goblin/refine.py [--res 4096] [in.glb out.glb]
 Default input is the committed GLB (git show bb14404:models/green_goblin.glb).
 
 Segmentation: strokes drawn on orthographic views (STROKES below, mm) seed a watershed over the faces in which concave
@@ -19,7 +19,7 @@ from glbio import GLB, unit
 BASE = "bb14404:models/green_goblin.glb"
 LAB = "green hood tan pouch brown bronze steel silver gold purple mesh guard wrap metal skin lens rim glow bomb scale".split()
 ID = {k: i for i, k in enumerate(LAB)}
-COVER = {(27., -5.): "skin rim lens hood", (340., 30.): "green scale bronze silver mesh purple brown guard steel", (20., 30.): "green scale bronze silver mesh purple brown guard steel", (30., 0.): "green tan brown steel guard", (0., 0.): "silver gold green", (330., 0.): "green mesh guard rim", (60., 0.): "hood brown green", (90., 0.): "guard green", (75., 0.): "rim skin", (315., 0.): "hood green", (180., 0.): "green tan"}   # what exact shapes may replace, per view
+COVER = {(27., -5.): "skin rim lens hood", (340., 30.): "green scale bronze silver mesh purple brown guard steel", (20., 30.): "green scale bronze silver mesh purple brown guard steel", (30., 0.): "green tan brown steel guard", (0., 0.): "silver gold green mesh guard brown tan steel", (330., 0.): "green mesh guard rim silver gold", (60., 0.): "hood brown green bronze gold tan steel", (90., 0.): "guard green silver purple bronze brown gold", (75., 0.): "rim skin", (315., 0.): "hood green", (180., 0.): "green tan"}   # what exact shapes may replace, per view
 ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 rgb = lambda h: np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], np.float32)
 
@@ -76,6 +76,40 @@ class Seg:
         s.e, s.a, s.b = e[::2], f[::2], f[1::2]; t = s.U[W]; s.fn = unit(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])); s.fc = t.mean(1); s.area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) / 2
         d = s.fc[s.b] - s.fc[s.a]; s.l = np.linalg.norm(d, axis=1) + 1e-9; s.ang = np.arccos(np.clip((s.fn[s.a] * s.fn[s.b]).sum(1), -1, 1)); s.conc = (d * s.fn[s.a]).sum(1) > 0
 
+    def plane(s):
+        """Machine the hard parts: bilateral filtering of the face normals makes facets flat and edges straight; then folded slivers are relaxed."""
+        g, n = s.g, len(s.U); y = s.fc[:, 1]; has = lambda q: np.isin(s.lab, [ID[k] for k in q.split()]); s.hard = has("bronze steel silver metal") | (has("mesh") & (y < .33))
+        hard = s.hard & ((has("metal mesh steel bronze") & (y < .262)) | (has("metal") & (y < .34)) | (has("silver") & (s.fc[:, 0] > .1) & (y > .594)))      # glider and forearm blades
+        ok = hard[s.a] & hard[s.b]; a, b = np.r_[s.a[ok], s.b[ok]], np.r_[s.b[ok], s.a[ok]]; N = s.fn.copy(); m = len(N); ar = s.area + 1e-12; U0 = s.U.copy()
+        for _ in range(30):
+            w = ar[b] * np.exp(-((N[a] - N[b]) ** 2).sum(1) / (2 * .32 ** 2)); q = ar[:, None] * N
+            for k in range(3): q[:, k] += np.bincount(a, w * N[b, k], m)
+            N[hard] = unit(q)[hard]
+        free = np.ones(n, bool); free[np.unique(s.W[~hard])] = False; u = s.U; free[(u[:, 1] < .2) & (u[:, 0] > -.012) & (u[:, 0] < .09) & (u[:, 2] > -.01) & (u[:, 2] < .2)] = False; f = np.nonzero(hard)[0]; W = s.W[f]; cnt = np.maximum(np.bincount(W.ravel(), np.repeat(ar[f], 3), n), 1e-12); P = s.U.copy()
+        vn = unit(np.stack([np.bincount(s.W.ravel(), np.repeat(s.fn[:, k] * ar, 3), n) for k in range(3)], 1)); d, i = cKDTree(s.fc).query(s.U, k=120, workers=2)      # thin plates: never push one side through the other
+        opp = ((s.fn[i] * vn[:, None]).sum(2) < -.2) & (np.abs(((s.fc[i] - s.U[:, None]) * vn[:, None]).sum(2)) > 1e-5); th = np.where(opp, d, 9).min(1); cap = np.where(th < .004, 0, np.minimum(.0016, .25 * th))[:, None]
+        for _ in range(25):
+            c = P[W].mean(1); d = np.zeros((n, 3))
+            for k in range(3):
+                h = ((c - P[W[:, k]]) * N[f]).sum(1) * ar[f]
+                for j in range(3): d[:, j] += np.bincount(W[:, k], h * N[f, j], n)
+            P[free] += (d / cnt[:, None])[free]; e = P - U0; l = np.linalg.norm(e, axis=1, keepdims=True); P = U0 + e * np.minimum(1, cap / np.maximum(l, 1e-12))
+        for _ in range(20):                                                    # put back anything that turned over
+            bad = (unit(np.cross(P[s.W[:, 1]] - P[s.W[:, 0]], P[s.W[:, 2]] - P[s.W[:, 0]])) * s.fn).sum(1) < .2; v = np.unique(s.W[bad]); v = v[np.abs(P[v] - U0[v]).sum(1) > 0]
+            if not len(v): break
+            P[v] = U0[v]
+        g.set_positions(P); print("planed", int(hard.sum()), "faces; folded %d -> %d, max %.2f mm, %d vertices, area %.1f -> %.1f mm2" % g.unfold(), flush=True); g.P[:, 1] = np.maximum(g.P[:, 1], 0)
+        L, H = s.lab, s.hard; g.U = np.zeros((n, 3), np.float32); g.U[g.weld] = g.P; Seg.__init__(s, g); s.lab, s.hard = L, H
+
+    def flats(s):
+        """Bilateral-smoothed facet normals on the samples of the hard parts (baked into the normal map, so machined edges stay razor sharp)."""
+        k = np.nonzero(s.hard[s.sf])[0]; s.hk = k; N = s.fn[s.sf[k]].astype(np.float32); s.ht = cKDTree(np.hstack([s.sp[k], s.fn[s.sf[k]] * .0012])); d, i = s.ht.query(np.hstack([s.sp[k], N * .0012]), k=16, workers=2); K = np.exp(-(d / .0016) ** 2).astype(np.float32)
+        for _ in range(6):
+            q = np.zeros_like(N)
+            for j in range(16): q += (K[:, j] * np.exp(-((N - N[i[:, j]]) ** 2).sum(1) / (2 * .28 ** 2)))[:, None] * N[i[:, j]]
+            N = unit(q).astype(np.float32)
+        s.hn = N
+
     def view(s, v, ppm=2400):
         if v not in s.views: s.views[v] = View(s.P, s.g.F, *v, ppm)
         return s.views[v]
@@ -119,7 +153,7 @@ class Seg:
     def creases(s):
         """Points along sharp concave / convex edges, with strength; used for crisp recess lines and worn edges."""
         A, B = s.U[s.e[:, 0]], s.U[s.e[:, 1]]; L = np.linalg.norm(B - A, axis=1); x = np.maximum(s.ang - s.l / .012, 0); out = []
-        for sel, lo, hi in ((s.conc & (x > .035), .018, .12), (~s.conc & (x > .12), .015, .25)):
+        for sel, lo, hi in ((s.conc & (x > .035), .018, .12), (~s.conc & (x > .22), .015, .40)):
             k = np.nonzero(sel)[0]; n = len(s.U); L_ = L * (x > hi); q = ss(.05, .5, x)
             for _ in range(4):                                                 # carry the strength along the line so it never breaks into dashes
                 num = np.zeros(n); den = np.zeros(n) + 1e-9
@@ -160,24 +194,29 @@ def hexcell(u, v, pitch):
 # ---------------------------------------------------------------- painter
 class Painter:
     def __init__(s, src, res):
-        s.g = GLB(src); s.res = res; s.seg = Seg(s.g); s.seg.label()
+        s.g = GLB(src); s.res = res; s.seg = Seg(s.g); s.seg.label(); s.seg.plane()
 
     def run(s, out):
-        g, R = s.g, s.res; s.seg.samples(); s.exact = {}
+        g, R = s.g, s.res; s.seg.samples(); s.seg.flats(); s.exact = {}
         for v, l, w, q in strokes():
-            if l[0] == "!": s.exact.setdefault(v, []).append((ID[l[1:]], w / 1000, q))
+            if l[0] == "!": s.exact.setdefault(v, []).append((ID[l[1:].split("<")[0]], w / 1000, q, float((l + "<9e9").split("<")[1]) / 1000))
         s.pre(); m = g.raster(R); mask = m["mask"]; hit = np.zeros(len(g.F), bool); hit[np.unique(m["fid"][mask])] = True
         for f in np.nonzero(~hit)[0]:                                          # sub-texel faces get their centroid texel
             x, y = np.clip((g.UV[g.F[f]].mean(0) * R - .5).round().astype(int), 0, R - 1)
             if not mask[y, x]: mask[y, x] = True; m["pos"][y, x] = g.P[g.F[f]].mean(0); m["nrm"][y, x] = unit(g.N[g.F[f]].mean(0)); m["fid"][y, x] = f
-        P, N = m["pos"][mask], m["nrm"][mask]; del m; n = len(P); print("texels", n, flush=True)
+        P, N, T, fid = m["pos"][mask], m["nrm"][mask], m["tan"][mask], m["fid"][mask]; del m
+        flat = np.zeros((len(P), 2), np.float32); k = np.nonzero(s.seg.hard[fid])[0]; T = unit(T - N * (T * N).sum(1, keepdims=True))
+        for j in np.array_split(k, max(1, len(k) // 700_000)):                 # facet normal in tangent space
+            fn = s.seg.fn[fid[j]]; d, i = s.seg.ht.query(np.hstack([P[j], fn * .0012]), k=4, workers=2); w = 1 / (d + 1e-4) ** 2; q = unit((s.seg.hn[i] * w[..., None]).sum(1)); z = np.maximum((q * N[j]).sum(1), .3)
+            flat[j] = np.stack([(q * T[j]).sum(1), (q * np.cross(N[j], T[j])).sum(1) * g.T[g.F[fid[j], 0], 3]], 1) / z[:, None]
+        del T; n = len(P); print("texels", n, flush=True)
         ch = np.zeros((n, 10), np.float32)
         for i in range(0, n, 700_000): ch[i:i + 700_000] = s.shade(P[i:i + 700_000].astype(np.float64), N[i:i + 700_000].astype(np.float64)); print(".", end="", flush=True)
         def full(c): z = np.zeros((R, R, c.shape[1]), np.float32); z[mask] = c; return g.dilate(z, mask)
         half = lambda a: a.reshape(R // 2, 2, R // 2, 2, -1).mean((1, 3)) if R > 2048 else a
         g.set_image("albedo", full(ch[:, :3]).clip(0, 255).round()); g.set_image("orm", half(full(ch[:, 3:6] * 255)).clip(0, 255).round()); g.set_image("emissive", half(full(ch[:, 7:10])).clip(0, 255).round())
         uv = g.UV[g.F]; e1, e2 = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]; au = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) / 2; tx = np.sqrt(s.seg.area.sum() / au.sum()) / R; print("texel mm", tx * 1000)
-        H = gaussian_filter(full(ch[:, 6:7])[..., 0], .6 * R / 2048) / tx; gy, gx = np.gradient(H); nn = unit(np.stack([-gx, gy, np.ones_like(gx)], -1)); g.set_image("normal", ((unit(half(nn)) * .5 + .5) * 255).round())
+        H = gaussian_filter(full(ch[:, 6:7])[..., 0], .6 * R / 2048) / tx; gy, gx = np.gradient(H); fl = full(flat); nn = unit(np.stack([fl[..., 0] - gx, fl[..., 1] + gy, np.ones_like(gx)], -1)); g.set_image("normal", ((unit(half(nn)) * .5 + .5) * 255).round())
         g.save(out)
 
     # -------- shapes that need set-up
@@ -190,14 +229,16 @@ class Painter:
         o = np.argsort(L, 1)[:, -2:]; r = np.arange(len(p)); a, b = o[:, 1], o[:, 0]; t = ss(0, .22, L[r, a] - L[r, b]) * .5 + .5; W = np.zeros_like(L); W[r, a] = t; W[r, b] = 1 - t
         edge = L[r, a] - L[r, b]                                               # 0 on a colour border, 1 inside
         for v, items in s.exact.items():
-            V = S.view(v); vis = (n @ V.f > .12) & (V.depth(p) < .003); k = np.nonzero(vis)[0]; q = np.stack([p[k] @ V.r, p[k] @ V.u], 1)
-            for l, w_, poly in items:
+            V = S.view(v); fc = n @ V.f; seen = V.depth(p) < .003; vis = fc > .12; k = np.nonzero(vis)[0]; q = np.stack([p[k] @ V.r, p[k] @ V.u], 1)
+            for l, w_, poly, far in items:
                 lo, hi = poly.min(0) - w_ - .001, poly.max(0) + w_ + .001; j = np.nonzero(((q > lo) & (q < hi)).all(1))[0]
                 if not len(j): continue
-                ok = np.isin(np.argmax(W[k[j]], 1), [ID[x] for x in COVER.get(v, "metal steel bronze mesh").split()]) if l != ID["glow"] else np.ones(len(j), bool); j = j[ok]
+                ok = (np.isin(np.argmax(W[k[j]], 1), [ID[x] for x in COVER.get(v, "metal steel bronze mesh").split()]) & ((l != ID["mesh"]) | (p[k[j], 1] > .335) | (fc[k[j]] > .5)) & (seen[k[j]] if far > 1 else np.abs(p[k[j]] @ V.f - far + .03) < .03)) if l != ID["glow"] else seen[k[j]] & (fc[k[j]] > .5)
+                if l == ID["skin"] and v != (27., -5.): r_, u_, f_ = basis(27, -5); a_, b_ = p[k[j]] @ r_ * 1000, p[k[j]] @ u_ * 1000; ok &= np.minimum(np.hypot(a_ + 82.7, b_ - 835.4), np.hypot(a_ + 48.1, b_ - 839)) + 99 * ((p[k[j]] - View.C) @ f_ < np.where(a_ < -65, -.024, -.011)) > 15.2      # goggle cups stay black
+                j = j[ok]
                 if not len(j): continue
                 sd = (w_ / 2 - pdist(q[j], poly)) if w_ else np.where(inside(q[j], poly), 1, -1) * pdist(q[j], np.vstack([poly, poly[:1]]))
-                m = ss(-.0003, .0003, sd).astype(np.float32); kk = k[j]; new = W[kk].argmax(1) != l; W[kk] *= 1 - m[:, None]; W[kk, l] += m; near = np.abs(sd) < .0012; e = np.where(near, np.abs(sd) / .0012, np.where(sd > 0, 1, edge[kk])); edge[kk] = np.where(new, e, edge[kk])
+                m = ss(-.0003, .0003, sd).astype(np.float32); kk = k[j]; new = W[kk].argmax(1) != l; W[kk] *= 1 - m[:, None]; W[kk, l] += m; near = np.abs(sd) < .0012; e = np.where(near & (l != ID["hood"]), np.abs(sd) / .0012, np.where(sd > 0, 1, edge[kk])); edge[kk] = np.where(new | (l == ID["hood"]), e, edge[kk])
         return W, ao, edge
 
     def shade(s, p, n):
@@ -207,10 +248,10 @@ class Painter:
             d, i = tr.query(p, distance_upper_bound=.004, workers=2); h = np.isfinite(d); q = np.where(h, st[np.where(h, i, 0)], 0); cr.append((np.where(h, d, 1).astype(np.float32), q))
         (dc, sc), (dx, sx) = cr; groove = ss(.0007, .0001, dc) * sc; soft = ss(.0030, 0, dc) * sc; wear = ss(.0008, .0001, dx) * sx
         big, mid, fine = fbm(p, .05, 1), fbm(p, .012, 5), fbm(p, .0025, 9)
-        chip = np.full(N, 9.)
-        for v, x, y, r in CHIPS:
-            V = S.view(v); c0 = V.C; q = np.hypot(p @ V.r - x / 1000, p @ V.u - y / 1000); j = np.nonzero((q < r * .0026) & (n @ V.f > .1))[0]; j = j[V.depth(p[j]) < .004] if len(j) else j
-            if len(j): chip[j] = np.minimum(chip[j], q[j] - r / 1000 * (-.55 + 3.0 * (.6 * noise(p[j], .0085, 40) + .4 * noise(p[j], .0036, 41))))
+        chip = np.full(N, 9.)                                                  # signed distance to the torn panels (< 0 inside)
+        for v, q in TEARS:
+            V = S.view(v); q = np.array(q) / 1000.; x = np.stack([p @ V.r, p @ V.u], 1); j = np.nonzero(((x > q.min(0) - .003) & (x < q.max(0) + .003)).all(1) & (n @ V.f > .1))[0]; j = j[V.depth(p[j]) < .004] if len(j) else j
+            if len(j): chip[j] = np.where(inside(x[j], q), -1, 1) * pdist(x[j], np.vstack([q, q[:1]]))
         A = np.zeros((N, 3), np.float32); ro = np.zeros(N, np.float32); me = np.zeros(N, np.float32); h = np.zeros(N, np.float32); em = np.zeros((N, 3), np.float32)
         ctx = dict(p=p, n=n, wide=wide, tight=tight, groove=groove, soft=soft, wear=wear, big=big, mid=mid, fine=fine, edge=edge, W=W, dc=dc, dx=dx, chip=chip)
         for k, name in enumerate(LAB):
@@ -230,8 +271,8 @@ class Painter:
         return a, r + .18 * rec - .06 * w + .10 * (c["fine"] - .5), np.full(len(v), m, np.float32) * (1 - .4 * rec), -.00015 * c["groove"], 0
 
     def m_green(s, c):
+        x, y = c["p"][:, 0], c["p"][:, 1]; c = dict(c, wear=c["wear"] * np.where(((x > .1) & (y > .5) & (y < .605)) | ((x < -.19) & (y > .55) & (y < .67)), .15, 1))      # gloves are cloth: no bare edges
         t = ss(.35, .72, c["big"]); col = mix(np.tile(rgb("477A1F"), (len(t), 1)), t, rgb("7E9F2E")); a, r, m, h, e = s.base(c, col, rgb("12240F"), rgb("C9DC7A"), .36, .55, .7, .85)
-        cr = ss(.022, .006, np.abs(noise(c["p"], .016, 77) - .5)) * ss(.011, .003, c["chip"]); a = mix(a, .8 * cr, rgb("10190A")); h = h - .0003 * cr       # cracks around the damage
         d = c["chip"]; j = np.nonzero(d < .0022)[0]
         if len(j):                                                             # broken plating: dark lip, then the purple mesh underneath
             q = {k: x[j] for k, x in c.items()}; b, r2, m2, h2, _ = s.m_mesh(q); d = d[j]; b = b * ss(.0002, -.0022, d)[:, None] * .95 + rgb("1A120C") * (1 - ss(.0002, -.0022, d))[:, None]
@@ -274,8 +315,8 @@ class Painter:
         g = np.abs(th - np.floor(th) - .5) * 2 * np.pi * q / 10; stud = ss(.0014, .0009, np.hypot(g, q - .0165)) * front; a = mix(a, stud, rgb("F2C27A")); return a, r, m, h - .0004 * line + .0004 * stud, stud[:, None] * rgb("8A5A20")
 
     def m_mesh(s, c):
-        p = c["p"]; wing = p[:, 1] < .265; ang = np.arctan2(p[:, 0] - .017, p[:, 1] + .133) * .383; u, v = tri(p, c["n"]); d1 = hexcell(u, v, .0026)
-        a_, b_ = ang / .0052, p[:, 2] / .0040; e1, e2 = a_ + b_, a_ - b_; f1, f2 = np.abs(e1 - np.round(e1)), np.abs(e2 - np.round(e2)); d2 = .5 - np.minimum(f1, f2)
+        p = c["p"]; wing = p[:, 1] < .335; ang = np.arctan2(p[:, 0] - .017, p[:, 1] + .133) * .383; u, v = tri(p, c["n"]); d1 = hexcell(u, v, .0026)
+        a_, b_ = ang / .0064, p[:, 2] / .0049; e1, e2 = a_ + b_, a_ - b_; f1, f2 = np.abs(e1 - np.round(e1)), np.abs(e2 - np.round(e2)); d2 = .5 - np.minimum(f1, f2)
         d2 = np.maximum(np.abs(e1 - np.floor(e1) - .5), np.abs(e2 - np.floor(e2) - .5)); d = np.where(wing, d2, d1); line = ss(.34, .46, d); shade = np.where(wing, (e1 - np.floor(e1) + e2 - np.floor(e2)) / 2, .5)
         a = mix(rgb("5B459C") * (.72 + .55 * shade + .3 * (c["big"] - .5))[:, None], line, rgb("150F28")); a = mix(a, .75 * (1 - ss(.3, .8, c["tight"])), rgb("0B0816")); return a, .42 + .2 * line, .45, -.00028 * line, 0
 
@@ -324,9 +365,8 @@ def inside(q, P):
     return r
 
 
-CHIPS = [((30., 0.), 48, 776, 9), ((30., 0.), 62, 784, 7), ((0., 0.), 12, 690, 9), ((30., 0.), 76, 730, 7), ((30., 0.), 96, 714, 6),
-         ((340., 30.), -97, 432, 6), ((20., 30.), 60, 425, 6), ((30., 0.), 124, 422, 6), ((330., 0.), -122, 392, 6), ((0., 0.), -166, 322, 6), ((0., 0.), 194, 294, 6),
-         ((180., 0.), 20, 702, 9), ((180., 0.), 62, 672, 7), ((0., 0.), -150, 648, 7), ((180., 0.), 105, 520, 7), ((0., 0.), -85, 535, 7), ((180., 0.), 0, 760, 6)]   # (view, x mm, y mm, radius mm)
+TEARS = [((30., 0.), [(36, 784), (44, 791), (50, 786), (58, 793), (69, 791), (66, 785), (71, 780), (62, 779), (56, 773), (50, 775), (46, 779), (39, 777)]),     # torn suit panels: view, outline in mm
+         ((0., 0.), [(3, 698), (11, 703), (20, 698), (18, 690), (13, 681), (6, 685)])]
 
 STROKES = """
 # view(az,el[,near]) label width(0=polygon)  x,y ...   (mm in the view plane)
@@ -582,7 +622,7 @@ lens 14 -48.5,839 -47.5,839
 !mesh 0 75,28 78,50 78,67 74.5,81 85,97 86,109 103,115 152,145 184,118 224,84 226,72 192,61 173,68.5 159,63 131,57 127,39 84,26
 !mesh 0 95,12 174,33 222,44 236,35 241,20 234,1 229,-6 127,-36 106,-31 61,-19 64,-6 80,4
 !mesh 0 160,-33 227,-13 230,-30 229,-56 187,-89 163,-57 158,-45
-!mesh 0 15,165 16,120 15,86 38,79 42,100 46,117 62,128 50,129 33,170 22,180
+!mesh 0 15,165 16,120 15,86 38,79 42,100 44,116 64,131 50,131 33,170 22,180
 !mesh 0 14,69 37,49 33,29 24,11 -6,-4 4,29 10,51
 !mesh 0 173,174 197,150 195,139 175,149
 !mesh 0 -32,155 -4,164 4,130
@@ -630,9 +670,10 @@ lens 14 -48.5,839 -47.5,839
 !bronze 5 -241,18 -232,0 -230,-36
 !bronze 4 -254,8 -247,-12 -245,-32
 @0,75
-!mesh 0 48,150 48,4 70,19 98,23 121,19 132,6 190,-22 205,10 187,8 142,19 142,75 100,80 75,110
-!steel 16 85.5,48 85.5,85
-!steel 14 115.5,39 115.5,65
+!mesh 0 132,6 190,-22 198,-4 187,8 142,19 121,19
+!mesh<286 0 48.5,168 48.5,4 70,19 98,23 121,19 142,19 142,98 74,98 72,168
+!steel<286 0 77.5,46 80,42 91,42 93.5,46 93.5,94 77.5,94
+!steel<286 0 108.5,37 111,33 120,33 122.5,37 122.5,96 108.5,96
 !mesh 0 -128,40 -115,40 -115,85 -128,70
 !steel 18 -104,50 -104,85
 !mesh 0 -178,-31 -142,-11 -142,-37
@@ -664,7 +705,6 @@ green 2 31,480 37,455 43,430 50,405
 !scale 0 46.3,435 64,430 81.2,422 86.7,413 79,401.2 67.6,404 62.8,403.3 53,408 47,423
 @30,0
 !brown 3.6 -8,677 24,674 61,682.5
-!brown 3.6 28,671 66,657.5
 !brown 2.6 53.5,677 56,662
 !brown 2.6 64,684 65,658
 !brown 0 8,640 14,634 36,653 30,660
@@ -697,9 +737,10 @@ silver 2.5 73,725 66,700 60,672
 gold 6 81,690 70,640
 gold 4 50,702 55,702
 hood 5 -57,693 -50,700
-purple 4 60,712 66,706
-silver 2 58,665 48,640 36,602
-bronze 5 20,615 50,617 55,609
+purple 3 57,713 62,706
+silver 2 58,665 48,640 42,622
+bronze 3 18,614 26,613
+bronze 3 48,616 56,611
 green 3 40,600 52,598
 purple 3 56,650 56,630
 purple 3 25,655 24,640
@@ -747,11 +788,42 @@ green 4 -28,650 -22,651
 @75,0
 hood 1.5 -119,828 -118,818
 hood 1.5 -120,846 -114,850
-!skin 0 -77,848 -66,848 -54,843 -46,826 -46,812 -62,818 -76,826 -78.5,832 -77.5,840
+!skin 0 -84,851 -66,851 -54,843 -46,826 -46,812 -62,818 -82,818 -85,822.5 -81,825.5 -78.3,830 -77.6,836 -79,841 -82.5,845.5
 !rim 2.4 -79,838 -60,841.5 -50,843
 @330,0
-!skin 0 0,828 8,838 16,844 14,836 14,829 17,822 8,820 -2,824
+!skin 0 -6,826 3,840 11,847 12.2,840 12.2,828 14,821 8,816 -6,818
 !rim 2.2 14,834 0,832
+@60,0
+!brown 3 14,666 30,661.5 46,656.5 62,654
+!green 0 18.8,645.5 34,646 33,631 22,630
+!tan 0 -4,617 -3.2,600 -1,596.5 6,596.5 6,618
+!green 0 -43,722 -30,712 -34,699 -50,697 -51,703
+hood 2 -62,698 -60,695
+@0,0
+!green 0 -166,392 -157,404 -142,404 -138,346 -164,346
+!mesh 0 -177,390.5 -163,393 -157,376 -158,346 -169,346
+!green 0 -190,447 -189,427 -182,413 -176,411 -166,415 -156,425 -149,433 -145,447
+@330,0
+!purple 0 -190,667 -187,653 -163,681 -160,690 -172,692 -178,694
+!green 0 -163,681 -187,653 -175,640 -150,655
+@90,0
+!bronze<191 0 14,628 27,628 27,631 60,631 60,622 62,609 14,609
+!gold<202 0 35,641 42,641 41,622 36,618
+!green<191 0 14,609 62,609 62,592.5 14,592.5
+green 3 -7,567 -2,566
+@60,25
+brown 3 -115,305 -108,305
+@0,0
+!tan 0 -93,612 -43,606 -41.5,593 -58,594.5 -72,597 -86,600.5
+!tan 0 -68,629.5 -52,625.5 -43,623 -43,617 -68,622
+@0,0
+!steel 0 -47.5,667 -42,669.5 -27,669.5 -18,664 -18,660.5 -38,660.5 -36.5,655 -16,654.5 -15.5,648.5 -24,647 -33,646.5 -41,655
+!tan 0 -27,671 -17,663.5 -17,660 -14,655 -14.5,646 -6,647 -1.5,652 -2,656 -14,669 -20,672
+@340,40
+green 4 130,300 135,285
+green 4 146,295 150,284
+green 2 170,292 174,288
+steel 4 149,263 157,268
 """
 
 if __name__ == "__main__":
