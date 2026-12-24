@@ -94,6 +94,7 @@ def thresholds(c):
     h,r,_=hat(c);t=np.full(len(c),.7);x,y,z=c.T
     t[(h>-.075)&(y>.97)&((r>1.52)&(h<-.02)|(h>-.018))]=9;t[(y<.36)&(y>.045)]=9;t[(y<.20)&(y>.143)]=.7
     t[(y<.545)&(y>.44)&(abs(x)>.13)&(np.where(x<0,.534-.4*(x+.2),.527)>y)]=1.3
+    t[(y<=.05)&(y>.026)]=9;t[(abs(x)>.13)&(y<.535)&(y>.44)&(np.where(x<0,.53-.4*(x+.2),.522)>y)]=9
     t[(np.hypot(x+.003,z-.03)<.052)&(y>.88)&(h<-.07)&~((z>.05)&(y>.958))]=9
     t[(y<.86)&(y>.61)&(abs(x)>.12)]=9
     return t
@@ -131,7 +132,7 @@ SEEDS=dict(
 
 
 # ---- halftone lattice: near-isometric flattening of each cloth panel --------------------------------------------
-def flatten(U, W, faces, init, cut=None, it=300):
+def flatten(U, W, faces, init, cut=None, it=300, spread=0):
     """ARAP parameterisation (metres) of a face set. init(points)->uv; cut(face centroids)->angle, edges jumping >180 deg are opened."""
     w = W[faces]; n = len(w); E, fa, fb = edges(w); ok = np.ones(len(E), bool)
     e = np.sort(np.vstack([w[:, [0, 1]], w[:, [1, 2]], w[:, [2, 0]]]), 1); f = np.tile(np.arange(n), 3); o = np.lexsort((e[:, 1], e[:, 0])); e, f = e[o], f[o]
@@ -150,10 +151,17 @@ def flatten(U, W, faces, init, cut=None, it=300):
         p, q = X[:, k] - X[:, (k + 2) % 3], X[:, (k + 1) % 3] - X[:, (k + 2) % 3]; C.append(np.clip((p * q).sum(1) / np.maximum(abs(p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]), 1e-12), .02, 20))
     i = np.concatenate([G[:, k] for k in range(3)]); j = np.concatenate([G[:, (k + 1) % 3] for k in range(3)]); cw = np.concatenate(C)
     A = sp.coo_matrix((np.r_[cw, cw], (np.r_[i, j], np.r_[j, i])), (m, m)).tocsr(); L = sp.diags(np.asarray(A.sum(1)).ravel() + 1e-6) - A; lu = splu(L.tocsc())
+    dr = lambda f: (lambda q: q[:, 0] + 1j * q[:, 1])(X[f, (w[f] == E[:, 1][:, None]).argmax(1)] - X[f, (w[f] == E[:, 0][:, None]).argmax(1)])      # shared edge in each face's own frame
+    tr = dr(fb) * dr(fa).conj(); tr /= np.maximum(abs(tr), 1e-20)            # carries a rotation from face b's frame to face a's
     D = np.concatenate([X[:, k] - X[:, (k + 1) % 3] for k in range(3)]); f3 = np.tile(np.arange(n), 3)
     for _ in range(it):
         d = x[i] - x[j]; S = np.zeros((n, 2, 2)); np.add.at(S, f3, cw[:, None, None] * d[:, :, None] * D[:, None, :])
-        t = np.arctan2(S[:, 1, 0] - S[:, 0, 1], S[:, 0, 0] + S[:, 1, 1]); co, si = np.cos(t)[f3], np.sin(t)[f3]
+        t = np.arctan2(S[:, 1, 0] - S[:, 0, 1], S[:, 0, 0] + S[:, 1, 1])
+        if spread:                                                            # share rotations with neighbours: distortion spreads instead of pinching into a swirl
+            z = np.exp(1j * t)
+            for _k in range(spread): z = z + sum(np.bincount(u_, q_.real, n) + 1j * np.bincount(u_, q_.imag, n) for u_, q_ in ((fa, z[fb] * tr), (fb, z[fa] * tr.conj()))); z /= np.maximum(abs(z), 1e-9)
+            t = np.angle(z)
+        co, si = np.cos(t)[f3], np.sin(t)[f3]
         r = np.stack([co * D[:, 0] - si * D[:, 1], si * D[:, 0] + co * D[:, 1]], 1) * cw[:, None]; b_ = np.zeros((m, 2)); np.add.at(b_, i, r); np.add.at(b_, j, -r); x = lu.solve(b_ + 1e-6 * x)
     uv = x[G]; J_ = np.stack([uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]], -1) @ np.linalg.inv(np.stack([X[:, 1], X[:, 2]], -1) + 1e-12 * np.eye(2)); ar = np.linalg.norm(np.cross(a, b), axis=1); sv = np.linalg.svd(J_, compute_uv=False); o = np.argsort(sv[:, 0])
     cs = np.cumsum(ar[o]) / ar.sum(); print("  panel", n, "stretch p5/p95", sv[o, 0][np.searchsorted(cs, .95)].round(2), np.sort(sv[:, 1])[int(.05 * n)].round(2), "flips", round(float(ar[np.linalg.det(J_) < 0].sum() / ar.sum()), 4))
@@ -178,7 +186,7 @@ class Painter:
         U0 = s.U.copy(); U = s.U; n = len(U); E = s.S.fe; bd = np.zeros(len(E), bool)
         for q in pairs: bd |= s.border(*q.split())
         e = E[bd]; deg = np.bincount(e.ravel(), minlength=n); on = deg == 2; B = sp.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (n, n)).tocsr(); B = sp.diags(1 / np.maximum(deg, 1)) @ B
-        for _ in range(60):                                                  # Taubin: removes the teeth without shrinking the curve
+        for _ in range(140):                                                 # Taubin: removes the teeth without shrinking the curve
             for k in (.5, -.52): U = U + k * on[:, None] * (B @ U - U)
         d = U - U0; m = np.linalg.norm(d, axis=1, keepdims=True); d *= np.minimum(1, .003 / np.maximum(m, 1e-9)); fix = deg > 0
         A = sp.coo_matrix((np.ones(2 * len(E)), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), (n, n)).tocsr(); A = sp.diags(1 / np.asarray(A.sum(1)).ravel()) @ A; D = d.copy()
@@ -189,13 +197,26 @@ class Painter:
             for _ in range(it): U[v] = (A @ U)[v]
         v = np.unique(s.W[s.is_("buckle") & (s.S.fn[:, 2] > -.3)]); y = U[v, 1]; hi, lo = np.percentile(y, 93), np.percentile(y, 7)      # square the buckle: level its top and bottom edges
         U[v, 1] = np.where(y > hi - .002, hi + .15 * (y - hi), np.where(y < lo + .002, lo + .15 * (y - lo), y))
+        lg = np.zeros(n, bool); lg[s.W[s.is_("legs")].ravel()] = True; o = np.zeros(n, bool); o[s.W[~s.is_("legs")].ravel()] = True; v = lg & ~o & (U[:, 1] > .020) & (U[:, 1] < .060); c = U0[E].mean(1); m = s.is_("legs"); q = (s.S.cv + s.S.cx > .4) & m[s.S.a] & m[s.S.b] & (c[:, 1] > .023) & (c[:, 1] < .052); v &= cKDTree(s.edge(q)).query(U0)[0] < .0055; s.vamp = [s.vamp_plane(sg) for sg in (-1, 1)]
+        for _ in range(400): U[v] = (A @ U)[v]
+        free_ = v[s.W].any(1)                                               # the undercut step has to unfold, so it may turn past its old normal
         f0, a0, _ = fnv(U0, s.W); k = np.ones(n)                             # back off wherever a triangle would flip or collapse
         for _ in range(40):
-            f1, a1, _ = fnv(U0 + k[:, None] * (U - U0), s.W); bad = ((f1 * f0).sum(1) < .1) & (a0 > 1e-8) | (a1 < np.minimum(.15 * a0, 2e-8)); bad &= (k[s.W] > 0).any(1)
+            f1, a1, _ = fnv(U0 + k[:, None] * (U - U0), s.W); bad = ((f1 * f0).sum(1) < .1) & (a0 > 1e-8) & ~free_ | (a1 < np.minimum(.15 * a0, 2e-8)); bad &= (k[s.W] > 0).any(1)
             if not bad.any(): break
             k[np.unique(s.W[bad])] *= .6; k[k < .05] = 0
         U = U0 + k[:, None] * (U - U0); print("guarded", int((k < 1).sum()), "left", int(bad.sum()))
         U[:, 1] -= U[:, 1].min(); s.U = U; print("fair", len(e), "edges, max mm", (np.linalg.norm(U - U0, axis=1).max() * 1000).round(2))
+
+    def vamp_plane(s, sg):
+        """Plane through the longest vamp crease of one boot (RANSAC), so its seam can be drawn unbroken."""
+        m = s.is_("legs"); c = s.U[s.S.fe].mean(1); q = (s.S.cv + s.S.cx > .45) & m[s.S.a] & m[s.S.b] & (c[:, 1] > .024) & (c[:, 1] < .052) & (c[:, 0] * sg > 0); P = s.edge(q)[::4]; r = np.random.default_rng(1); best = (0, None)
+        for _ in range(1500):
+            a, b, c_ = P[r.integers(0, len(P), 3)]; nn = np.cross(b - a, c_ - a); L = np.linalg.norm(nn)
+            if L < 1e-7 or abs(nn[1] / L) > .85: continue
+            k = (abs((P - a) @ (nn / L)) < .0012).sum()
+            if k > best[0]: best = (k, (nn / L, a))
+        nn, a = best[1]; print("vamp", sg, best[0], len(P), nn.round(2), a.round(3)); return nn, a
 
     def unweld(s):
         """Give hard creases their own vertex normals. Triangles, positions and UVs are unchanged; only attribute vertices are duplicated."""
@@ -226,6 +247,8 @@ class Painter:
             m = L[S.a] == L[S.b]; k, lab = connected_components(sp.coo_matrix((np.ones(m.sum()), (S.a[m], S.b[m])), (len(L),) * 2), False); ar = np.bincount(lab, S.A); small = ar[lab] < 6e-4
             for a_, b_ in ((S.a, S.b), (S.b, S.a)):
                 e = small[a_] & ~small[b_]; v = np.zeros((k, len(names))); np.add.at(v, (lab[a_[e]], L[b_[e]]), S.l[e]); got = small & (v.max(1) > 0)[lab]; L[got] = v.argmax(1)[lab][got]; small &= ~got
+        q = np.nonzero((L == ix("coat")) & (y > .32) & (y < .485) & (s.C[:, 0] < -.085) & (s.C[:, 0] > np.interp(y, [.33, .377, .395, .42, .44, .46, .485], [-.1435, -.1355, -.1325, -.1285, -.1255, -.1215, -.1165])) & (s.C[:, 2] > -.04) & (s.C[:, 2] < .022))[0]      # inner flap behind the right coat front: hidden from outside, so it is lining
+        L[q] = ix("lining"); print("flap faces", len(q))
         s.L = L
     def is_(s, k): return s.L == s.names.index(k)
 
@@ -257,7 +280,7 @@ class Painter:
             th = lambda p: (np.degrees(np.arctan2(p[:, 0] - cx(p[:, 1]), p[:, 2] - cz(p[:, 1]))) - face + 180) % 360 - 180
             def init(p, c): a, b = th(p), th(c); a = b + (a - b + 180) % 360 - 180; return np.stack([np.radians(a) * R, p[:, 1] - .8 * flat * np.hypot(p[:, 0] - cx(p[:, 1]), p[:, 2] - cz(p[:, 1]))], 1)      # flat: cone instead of cylinder, so shoulder tops keep their depth
             k = np.nonzero(sel)[0]
-            if len(k): uv[k] = flatten(U, s.W, k, init, th if cut else None)
+            if len(k): uv[k] = flatten(U, s.W, k, init, th if cut else None, spread=12 if flat else 0)
         k0 = lambda v: (lambda q: np.full(len(q), v)); arm = s.is_("sleeve"); leg = s.is_("legs")
         co = s.is_("coat"); parts = []; tb = lambda p: (np.degrees(np.arctan2(p[:, 0] + .02, p[:, 2] - .01)) + 8.5 + 180) % 360 - 180; a = tb(C)      # the coat is twisted: its side seams lie on a plane turned by 8.5 deg
         for lo, hi, fc in ((91, 269, 180), (-1, 91, 50), (-91, 0, -50)):   # back, then the two fronts; overlapping flattenings meet at the side/shoulder seams
@@ -289,16 +312,25 @@ class Painter:
         coat, slv, vest, legs, head, hatm, band, coll, lin, belt, buck, glove, sole = map(at, ("coat", "sleeve", "vest", "legs", "head", "hat", "band", "collar", "lining", "belt", "buckle", "glove", "sole")); cloth = coat | slv
         uv = np.einsum('ijk,ij->ik', s.panels().astype(np.float32)[f], s.bc); k = np.nonzero(coat)[0]; a = s.coat_uv[1](p[k])
         for U_, lo in s.coat_uv[0]: q = abs(a) > 91 if lo > 80 else (abs(a) <= 91) & ((a >= 0) == (lo > -80)); uv[k[q]] = np.einsum('ijk,ij->ik', U_[f[k[q]]], s.bc[k[q]])
-        P = .0043; a = np.stack([uv[:, 0] + uv[:, 1], uv[:, 0] - uv[:, 1]], 1) / np.sqrt(2) / P; d = np.linalg.norm(a - np.floor(a) - .5, axis=1) * P
+        P = .0043; k = np.nonzero(hatm & ~(s.top | s.brim | s.under)[f])[0]; h_, _, t_ = hat(p[k].astype(float)); tt = np.radians(np.arange(-180, 180.5, .5)); arc = np.r_[0, np.cumsum(np.hypot(np.diff(.050 * np.sin(tt)), np.diff(.056 * np.cos(tt))))]; nd = round(arc[-1] / (P * np.sqrt(2))); uv[k] = np.stack([np.interp(t_, np.degrees(tt), arc / arc[-1] * nd * P * np.sqrt(2)), h_ * 1.03], 1)
+        a = np.stack([uv[:, 0] + uv[:, 1], uv[:, 0] - uv[:, 1]], 1) / np.sqrt(2) / P; d = np.linalg.norm(a - np.floor(a) - .5, axis=1) * P
         base = np.select([cloth, vest, legs, head, hatm], [33, 28, 27, 21, 24], 20.); dot = np.select([cloth, vest, legs, head, hatm], [70, 62, 60, 62, 60], 20.)
         boot_y = np.where(x < 0, .239 + .024 * ss(-.128, -.07, x), .262 - .5 * (x - .075)); boot = legs & (y < boot_y); base[boot], dot[boot] = 13, 32
-        h, r, th = (np.concatenate(q).astype(np.float32) for q in zip(*(hat(q) for q in np.array_split(p, 16)))); lx, lz = np.where(x < 0, -.103, .129), np.where(x < 0, -.084, .082); rad = np.hypot(x - lx, z - lz)
-        g = np.zeros(N); g = np.where(cloth, ss(.45, .95, ny) * ss(.855, .885, y), g); g = np.where(boot, ss(.45, .9, ny) * ss(.040, .062, rad) * ss(.052, .036, y), g)
-        tp, br = s.top[f], s.brim[f]; g = np.where(tp, .75 + .25 * ss(-.02, .03, z), g); g = np.where(br, .35 + .55 * ss(1.35, 2.0, r), g); g = np.where(hatm & ~tp & ~br, .5 * ss(-.012, .022, h), g)
-        R = .00125 + .00065 * g; dot = dot + (np.where(boot, 118, np.where(cloth, 120, 158)) - dot) * g; w = ss(.0003, -.0003, d - R) * (cloth | vest | legs | head | hatm) * ~s.under[f]
+        h, r_, th = (np.concatenate(q).astype(np.float32) for q in zip(*(hat(q) for q in np.array_split(p, 16)))); lx, lz = np.where(x < 0, -.103, .129), np.where(x < 0, -.084, .082); rad = np.hypot(x - lx, z - lz)
+        g = np.zeros(N); g = np.where(cloth, ss(.45, .95, ny) * ss(.855, .885, y), g); g = np.where(boot, .6 * ss(.35, 1, ny) * ss(.026, .080, rad) * ss(.060, .030, y), g)
+        tp, br = s.top[f], s.brim[f]; g = np.where(tp, .75 + .25 * ss(-.02, .03, z), g); g = np.where(br, .35 + .55 * ss(1.35, 2.0, r_), g); g = np.where(hatm & ~tp & ~br, .5 * ss(-.012, .022, h), g)
+        R = .00125 + .00065 * g; dot = dot + (np.where(boot, 84, np.where(cloth, 120, 158)) - dot) * g; w = ss(.0003, -.0003, d - R) * (cloth | vest | legs | head | hatm) * ~s.under[f] * np.where(boot, ss(.050, .085, y), 1) * ~(hatm & ~tp & ~br & (h < -.045) & ((r_ > 1.18) | (s.n @ AX < -.3)))
         col[:] = base + (dot - base) * w; put(s.under[f], 9, .9, .5); put(boot, r=.46 - .06 * w); put(cloth | vest | legs & ~boot | head | hatm, r=.88)
-        put(coll, 6, .8, .75); put(lin, 1, .95, 1); put(band, 7, .33, .2); put(belt, 15, .45); put(buck, 40, .42, .7); put(glove, 15, .48); put(sole, 11, .8)
-        del uv, a, d, base, dot, g, R, w, ny, rad, lx, lz, r
+        put(coll, 6, .8, .75); put(lin, 1, .95, 1); put(band, 7, .40, .2); put(belt, 15, .45); put(buck, 40, .42, .7); put(glove, 15, .48); put(sole, 11, .8)
+        del uv, a, d, base, dot, g, R, w, ny, rad, lx, lz
+        wl_ = (abs(s.n @ AX) < .6) & (h > -.075) & (h < -.005) & (r_ < 1.35) & (hatm | band); T = lambda a: np.stack([np.ones(len(a))] + [q(k * np.radians(a)) for k in range(1, 6) for q in (np.cos, np.sin)], 1)
+        hp_, rp_, tp_ = hat(s.edge(s.border("band", "hat"))); up_ = hp_ > -.045; w_ = np.zeros(11)
+        for gate in (1, .004, .002, .001): e_ = abs(hp_ - T(tp_) @ w_) < gate if gate < 1 else up_; e_ &= up_; w_ = np.linalg.lstsq(T(tp_[e_]), hp_[e_], rcond=None)[0]
+        k = np.nonzero(wl_)[0]; dt_ = h[k] - T(th[k]) @ w_; band[k] = np.where(abs(dt_) < .006, dt_ < 0, band[k]); q = k[dt_ < 0]; col[q] = np.where(band[q], 7, col[q]); ro[q] = np.where(band[q], .40, ro[q]); me[q] = np.where(band[q], .2, me[q]); q = k[(dt_ >= 0) & (dt_ < .006)]; col[q] = np.maximum(col[q], 24); ro[q], me[q] = .88, 0
+        lo_ = hp_ < -.045; w2 = np.zeros(11)
+        for gate in (1, .004, .002, .001): e_ = lo_ & ((abs(hp_ - T(tp_) @ w2) < gate) if gate < 1 else True); w2 = np.linalg.lstsq(T(tp_[e_]), hp_[e_], rcond=None)[0]
+        d2 = h[k] - T(th[k]) @ w2; q = k[(d2 > 0) & (d2 < .004) & (dt_ < -.004)]; band[q] = True; col[q], ro[q], me[q] = 7, .40, .2; q = k[(abs(d2) < .0009) & (dt_ < -.004)]; col[q], ro[q], me[q] = 5, .9, 0
+        q = k[abs(dt_) < .0011]; col[q], ro[q], me[q] = 5, .9, 0                # matte rim: no edge glints
         # --- satin band: smooth barrel normals fitted to the wall
         i = band & (abs(s.n @ AX) < .5); t = np.radians(th[i]); B = np.stack([np.ones(i.sum())] + [q(k * t) for k in range(1, 5) for q in (np.cos, np.sin)], 1); j = np.arange(0, i.sum(), 7); s.n[i] = unit(B @ np.linalg.lstsq(B[j], s.n[i][j], rcond=None)[0])
         # --- lenses: outline traced along the sculpted rim, in unrolled head coordinates
@@ -324,14 +356,19 @@ class Painter:
         put(frame, 7, .3, 0); put(lens, s.lc, .38, 0); em += lens * s.lc / 255 * .30; k = lens > .02; s.n[k] = unit(np.stack([(x[k] + .003) / .056 * .8, 0 * x[k] - .05, .35 + (z[k] - .017) / .068], 1))
         # --- web lines on the lower mask: radials from the nose bridge, arcs sagging toward it
         hub = np.array([-.0002, .991]); W_ = q2 - hub; rho, an = np.linalg.norm(W_, axis=1), np.degrees(np.arctan2(W_[:, 0], -W_[:, 1])); rays = np.array([-112, -78, -47, -19, 0, 19, 47, 78, 112.]); wl = np.zeros(N); face = head & (frame + lens < .01) & (abs(an) < 112)
-        for a_ in rays: wl = np.maximum(wl, ss(.00055, .0002, rho * abs(np.sin(np.radians(an - a_)))) * (abs(an - a_) < 60))
-        i = np.clip(np.searchsorted(rays, an) - 1, 0, len(rays) - 2); wd = np.radians(rays[i + 1] - rays[i]); fr_ = np.clip((an - rays[i]) / (rays[i + 1] - rays[i]), 0, 1); sag = 1 - 4 * fr_ * (1 - fr_) * np.minimum(.30 * wd, .2)
-        for rr in (.021, .036, .053, .072, .093): wl = np.maximum(wl, ss(.00055, .0002, abs(rho - rr * sag)))
-        put(wl * face * ss(.014, .018, rho), 104, .8)
+        rr_ = np.array([.021, .036, .053, .072, .093]); hd = np.nonzero(head & (z > -.03))[0][::3]; tr_ = cKDTree(q2[hd]); nodes = hub + rr_[:, None, None] * np.stack([np.sin(np.radians(rays)), -np.cos(np.radians(rays))], 1)[None]
+        dn, jn = tr_.query(nodes.reshape(-1, 2)); free = ((dn < .002) & ((frame + lens)[hd[jn]] < .01)).reshape(len(rr_), -1); seg_ = free[:, 1:] & free[:, :-1]; seg_ &= seg_[:, ::-1]; seg_[4, [0, 1, 2, 5, 6, 7]] = False             # an arc is drawn only between two free nodes
+        i = np.clip(np.searchsorted(rays, an) - 1, 0, len(rays) - 2); wd = np.radians(rays[i + 1] - rays[i]); fr_ = np.clip((an - rays[i]) / (rays[i + 1] - rays[i]), 0, 1); sag = 1 - 4 * fr_ * (1 - fr_) * np.minimum(.30 * wd, .2); face = head & (frame + lens < .01) & (abs(an) < 113)
+        for c_, a_ in enumerate(rays):
+            on_ = np.nonzero(seg_[:, max(c_ - 1, 0)] | seg_[:, min(c_, seg_.shape[1] - 1)])[0]; r0 = 0 if abs(a_) < 20 else rr_[on_[0]] if len(on_) else 9
+            wl = np.maximum(wl, ss(.00055, .0002, rho * abs(np.sin(np.radians(an - a_)))) * (abs(an - a_) < 60) * (rho > r0 - .0004) * ((abs(a_) < 20) | (rho < (rr_[on_[-1]] if len(on_) else 0) + .0004)))
+        for k, rr in enumerate(rr_): wl = np.maximum(wl, ss(.00055, .0002, abs(rho - rr * sag)) * seg_[k][i])
+        print("web nodes", free.astype(int).tolist())
+        put(wl * face, 104, .8)
         s.lc = s.nb0 = None; del q2, W_, rho, an, wl, face, i, wd, fr_, sag, frame, bridge, h, th
         # --- seams, piping, stitching
         cv = s.S.cv + s.S.cx; clothf = s.is_("coat") | s.is_("sleeve"); cf = lambda k: k[s.S.a] & k[s.S.b]; front = s.edge(s.border("coat sleeve", "lining")); d1, v1 = s.line(front, cloth, .03)
-        put(ss(.0009, .0005, d1) * cloth, 92); st = lambda d, c, u: ss(.00045, .00015, abs(d - c))
+        put(ss(.0009, .0005, d1) * cloth, 92 - 58 * ss(.24, .19, y)); st = lambda d, c, u: ss(.00045, .00015, abs(d - c))
         fe = cloth & (y > .19) & (y < .86) & (z > -.02); put(st(d1, .0046, 0) * cloth, 13); bump(v1, groove(abs(d1 - .0046), .0011) * np.sign(d1 - .0046) * .5 * cloth)
         cuffy = s.is_("sleeve") & (s.C[:, 1] < .615); cc = s.edge(cf(cuffy) & (s.S.cv > .5)); d3, _ = s.line(cc, slv & (y < .62), .006); put(ss(.0009, .0004, d3), 7)
         for sg in (1, -1):                                                   # cuff rings: harmonic fit through the sculpted edges, so the piping runs true
@@ -365,6 +402,8 @@ class Painter:
         for sg, xo in ((-1, lambda q: -.0885 + .016 * ss(.47, .6, q)), (1, lambda q: .050 - .01 * ss(.5, .6, q))):
             q = tr & (s.n[:, 2] > .0) & ((x < -.022) if sg < 0 else (x > .012)) & (z > -.02); dx, dy = sg * (xo(y) - x), y - .431; rr = .014; sd = -(np.minimum(np.maximum(rr - dx, rr - dy), 0) + np.hypot(np.maximum(rr - dx, 0), np.maximum(rr - dy, 0)) - rr); g_ = np.where((dx < dy)[:, None], -sg * X, Y); seam(q & (y < .60), sd, g_, light=60)
         bt = y - boot_y; q = legs & (abs(bt) < .01); put(q * ss(.0010, .0005, abs(bt)), 6); put(q * ss(.0008, .0004, abs(bt + .0018)), 78); put(q * st(bt, -.0052, 0), 34); bump(Y, np.where(q, groove(abs(bt), .002) * np.sign(bt) * .8, 0))
+        for (nn_, a__), sg in zip(s.vamp, (-1, 1)):                          # one unbroken vamp seam per boot
+            dv = (p - a__.astype(np.float32)) @ nn_.astype(np.float32); q = legs & (x * sg > 0) & (y < .062) & (abs(dv) < .006); put(q * ss(.0010, .0005, abs(dv)), 4); bump(np.broadcast_to(nn_.astype(np.float32), p.shape), np.where(q, groove(abs(dv), .0016) * np.sign(dv) * .6, 0))
         # --- buckle: bevelled dark frame, recessed plate, prong; belt eyelets and keeper
         yb = y - .035 * (x + .02); bx, by = x + .0742, yb - .6382; box = lambda a_, b_, r_: np.hypot(np.maximum(abs(bx) - a_ + r_, 0), np.maximum(abs(by) - b_ + r_, 0)) + np.minimum(np.maximum(abs(bx) - a_ + r_, abs(by) - b_ + r_), 0) - r_
         sd = box(.0066, .0106, .0018); q = buck & (s.n[:, 2] > .3); put(q * ss(.0002, -.0002, sd), 9, .6, .2); put(q * ss(.0006, .0002, abs(sd)), 84, .35, .7); pr = q & (sd < 0); put(pr * ss(.0014, .0010, abs(by)) , 70, .35, .7)
@@ -372,6 +411,7 @@ class Painter:
         k = np.maximum(abs(x + .003) - .0042, -9); put(belt * ss(.0006, .0002, abs(k)), 66); put(belt * (k < -.0006), 21)
         # --- output
         ao = s.ao(); a_ = (ao[s.W[f]] * s.bc).sum(1); a_ = a_ + (1 - a_) * lens; col *= .82 + .18 * a_
+        ro += (1 - ro) * np.clip(1.3 * (1 - a_), 0, .8) * (1 - lens); me *= np.clip(a_ * 1.2, 0, 1)
         nv = unit(s.nv); t = unit(s.t - nv * (s.t * nv).sum(1, keepdims=True)); w4 = s.g.T[s.g.F[f, 0], 3:4]; bt_ = np.cross(nv, t) * w4; n = np.stack([(s.n * t).sum(1), (s.n * bt_).sum(1), np.maximum((s.n * nv).sum(1), .12)], 1); n = unit(n)
         im = lambda v: (lambda I: (I.__setitem__(s.mask, v), I)[1])(np.zeros((RES, RES) + np.shape(v)[1:], np.float32))
         def half(v):                                                         # mask-aware 2x2 box filter

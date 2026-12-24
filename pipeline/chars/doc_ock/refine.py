@@ -86,6 +86,7 @@ bR coat 450,100-480,200
 hub coat 290,320-292,440 300,330-310,440 425,320 275,340"""
 CORES = dict(UL=(-.1264, .9115, .1517), UR=(.2723, .7903, .0517), LL=(-.3266, .2630, .0823), LR=(.3610, .3034, .0513))
 HUB = dict(UL=(473, 455, 9.8, 118), UR=(460, 495, 11., 122), LL=(437, 478, 12.4, 128), LR=(510, 345, 12.4, 130))      # lens centre in the claw view, lens radius mm, ring px
+LENS = ((.0532, .7960, .0138, .0110, 4.5), (.0914, .7953, .0142, .0110, -3.5))      # outer rim ellipses: centre, radii, tilt
 TUBE = dict(UL=[(.015, .565, -.088), (-.020, .585, -.068), (-.068, .618, -.048), (-.120, .662, -.020), (-.162, .708, .008), (-.192, .758, .032), (-.206, .812, .052), (-.202, .862, .078), (-.175, .908, .106), (-.142, .916, .138)],
             LL=[(.010, .555, -.095), (-.028, .510, -.118), (-.068, .460, -.170), (-.115, .405, -.220), (-.165, .348, -.258), (-.215, .290, -.278), (-.260, .232, -.268), (-.298, .194, -.210), (-.320, .188, -.125), (-.335, .205, -.035), (-.334, .236, .035)],
             LR=[(.028, .560, -.095), (.048, .518, -.128), (.072, .465, -.205), (.105, .408, -.265), (.150, .352, -.300), (.205, .298, -.308), (.260, .252, -.282), (.312, .228, -.215), (.352, .232, -.125), (.368, .252, -.035), (.366, .282, .022)])
@@ -146,9 +147,9 @@ class DocOck:
     def segment(s):
         m = s.m; x, y, z = m.fc.T; r = s.rough(); c = connected_components(sp.coo_matrix((np.ones(len(m.E)), m.E.T), (len(m.U),) * 2), False)[1]; s.free = c == np.bincount(c).argmin(); free = s.free[m.W[:, 0]]
         S = {k: np.zeros(m.n, bool) for k in LAB}; near, dt = np.zeros(m.n, bool), np.full(m.n, 9.)
-        N = np.zeros_like(m.U); N[s.g.weld] = s.g.N
+        N = np.zeros_like(m.U); N[s.g.weld] = s.g.N; s.axis = {}
         for k, P in TUBE.items():
-            P = s.centerline(P, ~s.free, N); d, i = cKDTree(P).query(m.fc); dt = np.minimum(dt, d); near |= (d < .034) & (d > .017) & ((unit(m.fc - P[i]) * m.fn).sum(1) > .2) & (i > 6)
+            P = s.centerline(P, ~s.free, N); s.axis[k] = P; d, i = cKDTree(P).query(m.fc); dt = np.minimum(dt, d); near |= (d < .034) & (d > .017) & ((unit(m.fc - P[i]) * m.fn).sum(1) > .2) & (i > 6)
             near |= (np.linalg.norm(m.fc - CORES[k], axis=1) < .12) & {"UL": (x < -.03) & (z > .09) & (y > .8), "LL": x < -.2, "LR": x > .215}[k] & (r == L["tent"]) & m.erode(r, .006)
         S["tent"] = near | free; e = m.erode(r, .025); out = ~near & (dt > .045) & ~free & (y > .1) & (np.linalg.norm(m.fc - [0, .53, -.08], axis=1) > .095)
         keep = ((y > .725) & (abs(x - .07) < .09) & (z > .03)) | (((x < -.14) | (x > .16)) & (y > .40) & (y < .53) & (z > -.02)) | ((z > .08) & (x > -.03) & (x < .15) & (y > .48)) \
@@ -187,12 +188,19 @@ class DocOck:
         P = s.centerline([U[tip]] + [U[s.free & (abs(d - t) < .006)].mean(0) for t in np.arange(.02, dc - .05, .012)], s.free, N)
         P = np.vstack([U[tip], P]); P = resamp(P); arc = np.arange(len(P)) * .002; i = cKDTree(P).query(U[fr])[1]; t = arc[i]
         c = P[i]; r = U[fr] - c; k = np.interp(t, [0, .004, .012, .03, .06, .09], [1.0, 1.6, 1.6, 1.42, 1.15, 1.0]); f = 1 - t / .46; f = np.where(t < .46, f * f * (3 - 2 * f) * .5 + f * .5, 0)
-        U[fr] = c + r * k[:, None] + f[:, None] * np.array([-.004, -.012, .125])
-        hv = np.zeros(len(U)); hv[m.W[s.lab == L["harness"]]] = 1; hv[m.W[s.lab != L["harness"]]] = 0; v = s.bands(U); lv = v[0] + v[1]     # smooth along each band only
-        q = (hv[a] > 0) & (hv[b] > 0) & (abs(lv[a] - lv[b]) < .22); A = sp.coo_matrix((np.ones(2 * q.sum()), (np.r_[a[q], b[q]], np.r_[b[q], a[q]])), (len(U),) * 2).tocsr(); n = np.asarray(A.sum(1)).ravel(); ok = n > 1
-        for _ in range(12): U[ok] += .5 * ((A @ U)[ok] / n[ok, None] - U[ok])
-        dv = U - m.U; n = np.linalg.norm(dv, axis=1, keepdims=True); U = np.where(hv[:, None] > 0, m.U + dv * np.minimum(1, .0025 / np.maximum(n, 1e-9)), U)
-        print("waist move mm", np.linalg.norm(U - m.U, axis=1)[hv > 0].max() * 1000); g.set_positions(U); g.U = U.astype(np.float32); s.m = Mesh(g)
+        s.axis["UR"] = P + np.where(arc < .46, (lambda f: f * f * (3 - 2 * f) * .5 + f * .5)(1 - arc / .46), 0)[:, None] * np.array([-.004, -.012, .125]); U[fr] = c + r * k[:, None] + f[:, None] * np.array([-.004, -.012, .125])
+        gl = np.setdiff1d(m.W[s.lab == L["glasses"]], m.W[s.lab != L["glasses"]])                          # round the rims
+        for cx, cy, ra, rb, deg in LENS:
+            t = np.radians(deg); R = np.array([[np.cos(t), np.sin(t)], [-np.sin(t), np.cos(t)]]); v = (U[gl, :2] - [cx, cy]) @ R.T; q = np.hypot(v[:, 0] / ra, v[:, 1] / rb); k = (q > .86) & (q < 1.22) & (U[gl, 2] > .213) & ~((abs(U[gl, 0] - .0722) < .0065) & (v[:, 1] > .0))
+            print("rim verts", k.sum(), "radius", q[k].min().round(2), q[k].max().round(2)); U[gl[k], :2] = (v[k] / q[k, None]) @ R + [cx, cy]
+        hv = np.zeros(len(U), bool); hv[m.W[s.lab == L["harness"]]] = True; hv[m.W[s.lab != L["harness"]]] = False
+        N = np.zeros_like(U); np.add.at(N, m.W.ravel(), np.repeat(m.fn, 3, 0)); th, r = np.arctan2(U[:, 0] - .06, U[:, 2] - .09), np.hypot(U[:, 0] - .06, U[:, 2] - .09); out = (unit(N)[:, 0] * np.sin(th) + unit(N)[:, 2] * np.cos(th)) > .15
+        def basis(th, y): t, y = th, (y - .545) / .05; return np.stack([t ** a * y ** b for a in range(7) for b in range(3)], -1)
+        q = hv & out; w = np.ones(q.sum()); A = basis(th[q], U[q, 1])
+        for _ in range(8): k = np.linalg.lstsq(A * w[:, None], r[q] * w, rcond=None)[0]; w = 1 / (1 + ((A @ k - r[q]) / .0015) ** 2)
+        s.waist = lambda th, y: basis(th, y) @ k
+        bi, bv = s.bands(U[q])[:2]; tgt = A @ k + .0014 * (1 - (2 * bv.clip(0, 1) - 1) ** 6) - .0010; dr = (tgt - r[q]).clip(-.006, .006); print("waist fit mm", np.percentile(abs(dr), [50, 90, 100]) * 1000)
+        U[q, 0] += np.sin(th[q]) * dr; U[q, 2] += np.cos(th[q]) * dr; g.set_positions(U); g.U = U.astype(np.float32); s.m = Mesh(g)
 
     # waist grooves traced on the sculpt: (angle, y) -> image coordinates of a 150 deg x 110 mm unroll
     GROOVE = [[(340, 5), (420, 45), (600, 68), (750, 72), (900, 60), (1060, 40), (1199, 20)], [(350, 96), (500, 131), (600, 142), (800, 139), (1000, 125), (1199, 104)], [(280, 172), (340, 190), (500, 213), (600, 226), (700, 231), (900, 223), (1199, 201)],
@@ -225,12 +233,17 @@ class DocOck:
         lo = blur(x, 4); d = np.linalg.norm(blur(x, 1.0) - lo, axis=2); w = ss(.07, .20, gaussian_filter(d, 1.0))[..., None]; cloth = unit(lo * (1 - w) + blur(x, .7) * w); fine = unit(blur(x, .8))
         up = lambda a: np.stack([map_coordinates(a[..., c], [(s.yx[0] + .5) / k - .5, (s.yx[1] + .5) / k - .5], order=1, mode="nearest") for c in range(3)], -1)
         q = soft[s.f][:, None]; s.nt = unit(np.where(q, up(s.g.dilate(cloth, m2)), up(s.g.dilate(fine, m2)))); s.N = unit(s.t * s.nt[:, :1] + s.b * s.nt[:, 1:2] + s.n * s.nt[:, 2:])
-        s.regrade("harness", .010, s.n); s.regrade("skin", .0032); s.regrade("tent", .0013); s.regrade("glasses", .0015); s.regrade("coat", .0022); s.regrade("trouser", .0022)
+        s.waist_normals(); s.regrade("skin", .0032); s.regrade("tent", .0013); s.regrade("glasses", .0015); s.regrade("coat", .0022); s.regrade("trouser", .0022)
         i = np.arange(0, len(s.p), max(1, round(3 * (RES / 4096) ** 2))); p, N = s.p[i], s.N[i]; T = cKDTree(p); C = []
         for q in np.array_split(np.arange(len(i)), 40):
             d, j = T.query(p[q], 24, distance_upper_bound=.006); ok = np.isfinite(d); j[~ok] = 0; d = np.where(ok, d, 1).astype(np.float32); e = p[j] - p[q][:, None]; c = ((N[j] - N[q][:, None]) * e).sum(2) / (d * d + 1e-7)
             w = np.exp(-(d / .0028) ** 2) * (d > 1e-5) * ((N[j] * N[q][:, None]).sum(2) > -.3); C.append(((c * w).sum(1) / (w.sum(1) + 1e-6)).astype(np.float32))
         C = np.concatenate(C); s.curv = np.concatenate([C[T.query(q, 4)[1]].mean(1) for q in np.array_split(s.p, 40)]) / 1000      # 1/mm, + convex
+
+    def waist_normals(s):
+        """Waist bands shade from the fitted smooth surface, not from the coarse facets."""
+        i = np.nonzero(s.L == L["harness"])[0]; p = s.p[i]; th = np.arctan2(p[:, 0] - .06, p[:, 2] - .09); e = .02; r = s.waist(th, p[:, 1]); q = lambda t: s.waist(t, p[:, 1])[:, None] * np.stack([np.sin(t), 0 * t, np.cos(t)], 1); v = q(th + e) - q(th - e)
+        o = unit(np.stack([-v[:, 2], np.zeros(len(i)), v[:, 0]], 1)); o *= np.sign(o[:, 0] * np.sin(th) + o[:, 2] * np.cos(th))[:, None]; f = (s.n[i] * o).sum(1); o = np.where(f[:, None] > .1, o, s.n[i]); s.N[i] = o; s.nt[i] = np.stack([(o * s.t[i]).sum(1), (o * s.b[i]).sum(1), (o * s.n[i]).sum(1).clip(.12)], 1)
 
     def regrade(s, part, r, src=None):
         """Edge-aware object-space smoothing of a part's normals across UV seams and mesh facets."""
@@ -245,10 +258,14 @@ class DocOck:
         """Gaussian smoothing over 3D neighbours (crosses UV seams)."""
         i = np.nonzero(sel)[0]; T = cKDTree(s.p[i]); d, j = T.query(s.p[i], k); w = np.exp(-(d / r) ** 2); o = v[i][j]; return (o * w.reshape(w.shape + (1,) * (o.ndim - 2))).sum(1) / w.sum(1).reshape((-1,) + (1,) * (o.ndim - 2))
 
+    def nz(s, w, f, seed=0, oct=3, k=1):
+        """Noise evaluated only on a part's texels."""
+        i = np.nonzero(w > 0)[0]; o = np.full(len(s.p), .5, np.float32); o[i] = s.noise(s.p[i] * k, f, seed, oct); return o
+
     @staticmethod
     def noise(p, f, seed=0, oct=3):
         """Cheap tileable value noise, 0-1."""
-        o, A = 0, 0; rng = np.random.default_rng(seed); 
+        o, A = 0, 0; p = np.asarray(p, np.float32); rng = np.random.default_rng(seed); 
         for k in range(oct):
             G = rng.random((24, 24, 24)).astype(np.float32); o = o + map_coordinates(G, (p * f * 2 ** k + 5.3 * k).T % 24, order=1, mode="grid-wrap") * .5 ** k; A += .5 ** k
         return o / A
@@ -275,7 +292,7 @@ class DocOck:
         w = abs(s.n) ** sharp; w /= w.sum(1, keepdims=True); p = s.p; return fn(p[:, 2], p[:, 1]) * w[:, 0] + fn(p[:, 0], p[:, 2]) * w[:, 1] + fn(p[:, 0], p[:, 1]) * w[:, 2]
 
     def cloth(s, k, dark, base, light, pitch, amp, ro, depth, hem=()):
-        w, sd = s.part(k); tw = s.tri(lambda u, v: .5 + .5 * np.sin(2 * np.pi * (v + .35 * u) / pitch)); br = s.noise(s.p, 55, 1); fz = s.noise(s.p * [1, .5, 1], 420, 2, 2)
+        w, sd = s.part(k); tw = s.tri(lambda u, v: .5 + .5 * np.sin(2 * np.pi * (v + .35 * u) / pitch)); br = s.nz(w, 55, 1); fz = s.nz(w, 420, 2, 2, np.array([1, .5, 1]))
         t = np.clip(.45 + (br - .5) * .55 + (fz - .5) * .35 + (tw - .5) * amp, 0, 1); c = dark + (light - dark) * t[:, None]; c += (base - c) * .5
         s.mix(w, c, ro, 0); s.mix(w * s.cav * .55, dark * .55); s.mix(w * s.cvx * .30, light * 1.12); s.h += w * tw * depth
         for d in hem:                                                        # stitched seam line parallel to the edge
@@ -289,23 +306,33 @@ class DocOck:
     def trouser(s): s.cloth("trouser", rgb("171412"), rgb("25211E"), rgb("342F2A"), .0026, .16, .86, .00005)
 
     def turtle(s):
-        w, sd = s.part("turtle"); w = np.maximum(w, np.isin(s.L, [L["skin"]]) * (1 - s.collar())); th = np.arctan2(s.p[:, 0] - .066, s.p[:, 2] - .09); rib = .5 + .5 * np.cos(th * 2 * np.pi / .046); y = s.p[:, 1]; rib = rib ** .7; n = s.noise(s.p, 300, 5, 2)
+        w, sd = s.part("turtle"); w = np.where(np.isin(s.L, [L["skin"], L["turtle"]]), 1 - s.collar() * (s.p[:, 1] > .735), w * 0); th = np.arctan2(s.p[:, 0] - .066, s.p[:, 2] - .09); rib = .5 + .5 * np.cos(th * 2 * np.pi / .046); y = s.p[:, 1]; rib = rib ** .7; n = s.nz(w, 300, 5, 2)
         s.mix(w, rgb("0D0E11") + (rgb("23252B") - rgb("0D0E11")) * np.clip(rib * .75 + (n - .5) * .4, 0, 1)[:, None], .9, 0); s.mix(w * s.cav * .5, rgb("060607")); s.h += w * rib * .00030
 
+    def soft(s, A, B, r, box):
+        """Smoothed border between two parts, for places where the outline runs over open facets (1 = part A)."""
+        i = np.nonzero(np.isin(s.L, [L[A], L[B]]) & box)[0]; o = (s.L == L[A]).astype(np.float32); P, k = np.unique(np.floor(s.p[i] / .0008), axis=0, return_inverse=True); k = k.ravel(); m = np.bincount(k)
+        v = np.bincount(k, s.L[i] == L[A]) / m; P = (P + .5) * .0008; T = cKDTree(P); d, j = T.query(P, 60); g = np.exp(-(d / r) ** 2); v = (v[j] * g).sum(1) / g.sum(1)
+        for q in np.array_split(i, 8): d, j = T.query(s.p[q], 8); g = np.exp(-(d / .0009) ** 2) + 1e-9; o[q] = ss(.40, .60, (v[j] * g).sum(1) / g.sum(1))
+        return o
+
     def collar(s):
-        """Smooth neck line between skin and turtleneck where the mesh has no crease (1 = skin)."""
-        i = np.nonzero(np.isin(s.L, [L["skin"], L["turtle"]]) & (s.p[:, 1] < .80) & (s.p[:, 1] > .735))[0]; o = np.ones(len(s.p)); P, k = np.unique(np.floor(s.p[i] / .0009), axis=0, return_inverse=True); k = k.ravel(); m = np.bincount(k)
-        v = np.bincount(k, s.L[i] == L["skin"]) / m; P = (P + .5) * .0009; T = cKDTree(P); d, j = T.query(P, 60); g = np.exp(-(d / .0035) ** 2); v = (v[j] * g).sum(1) / g.sum(1); d, j = T.query(s.p[i], 6); g = 1 / (d + 1e-5); o[i] = ss(.44, .56, (v[j] * g).sum(1) / g.sum(1)); return o
+        """Neck line between skin and turtleneck (1 = skin); the left side of the neck has no crease, so it is traced."""
+        if "neck" not in s.aa:
+            x, y, z = s.p.T; o = s.soft("skin", "turtle", .0022, (y < .80) & (y > .735)); P = s.m.cast("neckL", [(478, 640), (523, 606), (581, 556), (627, 505), (667, 435), (690, 350)])[1]; P = P[np.argsort(P[:, 2])]; print("neck", P.round(3).tolist())
+            q = np.isin(s.L, [L["skin"], L["turtle"]]) & (x > .085) & (y < .80) & (z < P[-1, 2] + .004); o[q] = ss(-.0005, .0005, y[q] - np.interp(z[q], P[:, 2], P[:, 1])); s.aa["neck"] = o
+        return s.aa["neck"]
 
     def leather(s, k, dark, base, light, ro):
-        w, sd = s.part(k); n = s.noise(s.p, 60, 7); g = s.noise(s.p, 380, 8, 2); c = base + (light - dark) * ((n - .5) * .6 + (g - .5) * .28)[:, None]; s.mix(w, c.clip(0), ro, 0)
+        w, sd = s.part(k); n = s.nz(w, 60, 7); g = s.nz(w, 380, 8, 2); c = base + (light - dark) * ((n - .5) * .6 + (g - .5) * .28)[:, None]; s.mix(w, c.clip(0), ro, 0)
         s.mix(w * s.cav * .7, dark * .6, ro + .12); s.mix(w * s.cvx * .45, light, ro - .08); s.h += w * g * .00016; return w, sd
 
     def vest(s):
-        w, sd = s.leather("vest", rgb("251A13"), rgb("453327"), rgb("6A5240"), .52); q = s.p; t = s.edge((s.lab == L["vest"]) | ~np.isin(s.lab, [L["turtle"], L["harness"]]))      # distance to the front opening
-        e = resamp(s.m.cast("front", [(478, 296), (468, 380), (452, 450), (436, 520), (422, 580), (409, 640)])[1], .0004); t = np.where(q[:, 0] < .062, cKDTree(e).query(q)[0] + .0004, t); z = w * (q[:, 1] < .705) * (q[:, 1] > .50) * ((q[:, 0] > .062) | (s.n[:, 2] > .1)); tape = ss(.0046, .0040, t) * z; s.mix(tape, rgb("17110E"), .8, 0)
-        tooth = ss(.15, .45, np.sin(2 * np.pi * q[:, 1] / .0030) * .5 + .5) * ss(.0010, .0014, t) * ss(.0032, .0028, t) * z; s.mix(tooth, rgb("94804F"), .36, 1); s.h += tooth * .0005
-        st = ss(.0008, .0003, abs(t - .0075)) * z; s.mix(st * .7, rgb("20130D")); s.h -= st * .0002
+        w, sd = s.leather("vest", rgb("251A13"), rgb("453327"), rgb("6A5240"), .52); q = s.p; ok = np.isin(s.L, [L["vest"], L["turtle"]])
+        for view, px, lo, hi in (("front", [(478, 296), (468, 380), (452, 450), (436, 520), (422, 580), (409, 640)], .50, .705), ("f40", [(432, 250), (424, 320), (434, 418), (458, 530), (486, 611), (506, 651)], .50, .700)):   # traced jacket front edges
+            e = resamp(s.m.cast(view, px)[1], .0004); e = gaussian_filter1d(e, 25, axis=0, mode="nearest"); left = view == "front"; t, j = cKDTree(e).query(q, distance_upper_bound=.012); j = np.minimum(j, len(e) - 1); z = (ok if not left else (s.L == L["vest"]) & (s.n[:, 2] > .1)) * (q[:, 1] < hi) * (q[:, 1] > lo)
+            c = .0018 if left else 0.; s.mix(ss(.0030, .0025, abs(t - c)) * z, rgb("15100D"), .8, 0); a = j * .0004; tooth = ss(.2, .5, np.sin(2 * np.pi * a / .0030) * .5 + .5) * ss(.0014, .0009, abs(t - c)) * z; s.mix(tooth, rgb("94804F"), .36, 1); s.h += tooth * .0004
+            st = ss(.0008, .0003, abs(t - .0072)) * z * (s.L == L["vest"]); s.mix(st * .6, rgb("20130D")); s.h -= st * .00015
 
     def glove(s):
         w, sd = s.leather("glove", rgb("20130D"), rgb("3D2519"), rgb("5E3E2C"), .46); g = ss(.0009, .0003, abs(sd - .005)) * w; s.mix(g * .6, rgb("150C08")); s.h -= g * .0002
@@ -327,10 +354,9 @@ class DocOck:
 
     def glasses(s):
         w, sd = s.part("glasses", .0003); s.mix(w, rgb("A08350"), .28, 1); x, y, z = s.p.T
-        plate = s.edge((s.lab == L["glasses"]) & (s.m.fn[:, 2] > .55))
-        for cx, cy, a, b, deg in ((.0532, .7960, .0115, .0087, 4.5), (.0914, .7953, .0121, .0088, -3.5)):        # round lenses; everything else is gold wire
+        for cx, cy, a, b, deg in LENS:        # round lenses; everything else is gold wire
             t = np.radians(deg); u, v = x - cx, y - cy; u, v = np.cos(t) * u + np.sin(t) * v, np.cos(t) * v - np.sin(t) * u; q = np.hypot(u / a, v / b); d = (q - 1) * (a * b) / np.maximum(np.hypot(b * u / a, a * v / b) / np.maximum(q, 1e-6), 1e-6)
-            le = w * ss(.0013, .0007, d) * np.where(s.n[:, 2] > 0, ss(.0004, .0009, plate), 1) * (z > .205); s.mix(le, rgb("07090E"), .06, 0); s.h -= le * .0005
+            le = w * ss(-.0008, -.0013, d) * (z > .205); s.mix(le, rgb("07090E"), .06, 0); s.h -= le * .0005
 
     def flow(s, sel, r=.004):
         """Smoothed direction of least normal change (along the hair clumps)."""
@@ -350,16 +376,16 @@ class DocOck:
 
     def hair(s):
         w, sd = s.part("hair"); sel = sd > -.012; i, t = s.flow(sel); st = s.lic(i, t); s2 = s.lic(i, t, seed=9, size=.0026); f = np.zeros(len(w)); f[i] = st; g = np.zeros(len(w)); g[i] = s2
-        e = ss(-.0016, .0016, sd + (f - .5) * .0046 * (s.p[:, 2] > .10)); s.aa["hair"] = (e, sd); w = e * (sel & np.isin(s.L, [L["hair"], L["skin"]]))
+        w = s.soft("hair", "skin", .0012, s.p[:, 1] > .76) * np.isin(s.L, [L["hair"], L["skin"]]); s.aa["hair"] = (w, sd)
         c = rgb("1D130D") + (rgb("5E4634") - rgb("1D130D")) * np.clip(.40 + (f - .5) * .95 + (g - .5) * .55, 0, 1)[:, None]; s.mix(w, c, .50, 0); s.mix(w * s.cav * .75, rgb("0C0705"), .7); s.mix(w * s.cvx * .35, rgb("725840"), .44); s.h += w * (f * .00035 + g * .0004)
         s.hs = f
 
     def skin(s):
-        w, sd = s.part("skin", .0005); hd = s.part("hair")[1]; w = np.maximum(w, (s.L == L["hair"]) & (hd < .004) & (s.p[:, 1] > .79)); w = w * s.collar(); x, y, z = s.p.T; n = s.noise(s.p, 90, 21); po = s.noise(s.p, 700, 22, 2); s.mix(w, rgb("C28E6C") + (n[:, None] - .5) * [16, 12, 10] + (po[:, None] - .5) * 7, .55, 0)
+        w, sd = s.part("skin", .0005); hd = s.part("hair")[1]; w = np.maximum((s.L == L["skin"]) * 1., (s.L == L["hair"]) & (hd < .004)); w = np.where(np.isin(s.L, [L["skin"]]), w * s.collar(), w); w = np.maximum(w, (s.L == L["turtle"]) * s.collar()); x, y, z = s.p.T; n = s.nz(w, 90, 21); po = s.nz(w, 700, 22, 2); s.mix(w, rgb("C28E6C") + (n[:, None] - .5) * [16, 12, 10] + (po[:, None] - .5) * 7, .55, 0)
         blob = lambda c, r: np.exp(-(((s.p - c) / r) ** 2).sum(1)); H = lambda *q: s.m.cast("face", q)[1]
         nose, cl, cr, chin, up = H((490, 700), (270, 700), (680, 700), (470, 960 - 80), (490, 780)); s.mix(w * (blob(nose, .010) * .30 + (blob(cl, .016) + blob(cr, .016)) * .22), rgb("B06A4F"))
         beard = np.clip(ss(.775, .760, y) + blob(up, .008) * .8 + ss(.17, .185, z) * 0, 0, 1) * (y > .72) * ss(.13, .17, z); s.mix(w * beard * (.20 + .16 * po), rgb("6A574C"))
-        s.mix(w * s.cav * .55 * np.where((y > .79) & (z > .17), .35, 1), rgb("8A5640")); s.mix(w * s.cvx * .22, rgb("D6A684"), .48)
+        s.mix(w * s.cav * .55 * np.where((y > .785) & (z > .17), .0, 1), rgb("8A5640")); s.mix(w * s.cvx * .22, rgb("D6A684"), .48)
         # lips, traced on the sculpt
         up_ = H((325, 830), (400, 806), (450, 808), (490, 815), (530, 808), (580, 806), (650, 828)); mid = H((325, 832), (400, 826), (490, 828), (580, 828), (650, 830)); lo = H((325, 834), (400, 866), (490, 874), (580, 868), (650, 832))
         f = lambda P, X: np.interp(X, P[:, 0], P[:, 1]); X = x; ins = (X > mid[0, 0]) & (X < mid[-1, 0]) & (z > .19); yu, ym, yl = f(up_, X), f(mid, X), f(lo, X)
@@ -368,12 +394,14 @@ class DocOck:
         for q, sg in ((((456, 372), (410, 350), (330, 334), (260, 334), (205, 352)), -1), (((524, 372), (570, 354), (650, 342), (720, 340), (775, 360)), 1)):
             P = H(*q); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P[:, :2], axis=0), axis=1))]; T = np.linspace(0, l[-1], 60); Q = np.stack([np.interp(T, l, P[:, k]) for k in range(2)], 1); Q = gaussian_filter1d(Q, 4, axis=0, mode="nearest")
             d, i = cKDTree(Q).query(s.p[:, :2]); k = T[i] / l[-1]; tg = unit(np.gradient(Q, axis=0))[i]; of = ((s.p[:, :2] - Q[i]) * np.c_[-tg[:, 1], tg[:, 0]]).sum(1) * sg; along = T[i]
-            wd = np.interp(k, [0, .12, .6, .85, 1], [.0010, .0021, .0021, .0014, .0003]); q1 = (along * .9 + of * .8 * np.interp(k, [0, .4, 1], [-1.6, .6, .5])) / .0009 + 50; stk = np.interp(q1, np.arange(400), np.random.default_rng(12).random(400))
-            b = ss(wd + .0006, wd - .0007, abs(of) + (stk - .5) * .0011) * ss(-.0005, .001, along) * (z > c_min(P)) * (np.linalg.norm(s.p[:, :2] - Q[i], axis=1) < .006); s.mix(w * b * (.62 + .36 * stk), rgb("24170F"), .7); s.h += w * b * stk * .0002
+            wd = np.interp(k, [0, .12, .6, .85, 1], [.0012, .0021, .0022, .0015, .0002]); q1 = (along * .9 + of * .8 * np.interp(k, [0, .4, 1], [-1.6, .6, .5])) / .0009 + 50; stk = np.interp(q1, np.arange(400), np.random.default_rng(12).random(400))
+            b = ss(wd + .0003, wd - .0004, abs(of) + (stk - .5) * .0006) * ss(-.0004, .0004, along) * (z > c_min(P)) * (np.linalg.norm(s.p[:, :2] - Q[i], axis=1) < .006); s.mix(w * b * (.84 + .14 * stk), rgb("24170F"), .7); s.h += w * b * stk * .0002
 
     def tent(s):
-        w, sd = s.part("tent"); claw = np.zeros(len(w)); n = s.noise(s.p, 45, 31)
-        c = rgb("54575C") + (n[:, None] - .5) * 12; s.mix(w, c, .30, 1); s.mix(w * ss(.02, .17, s.curv) * .9, rgb("BDC0C5"), .22); s.mix(w * ss(.008, .11, -s.curv) * .96, rgb("07080A"), .62)
+        w, sd = s.part("tent"); claw = np.zeros(len(w)); n = s.nz(w, 45, 31)
+        c = rgb("54575C") + (n[:, None] - .5) * 12; s.mix(w, c, .30, 1); cl = np.zeros(len(w))
+        for k, c0 in CORES.items(): cl = np.maximum(cl, ss(.150, .140, np.linalg.norm(s.p - np.array(c0), axis=1)) * ss(.031, .035, cKDTree(s.axis[k][:-12]).query(s.p, distance_upper_bound=.05)[0]))
+        cl = cl * w; s.mix(cl, rgb("45484D") + (n[:, None] - .5) * 10, .34); s.mix(w * ss(.02, .17, s.curv) * (.9 - .1 * cl), rgb("BDC0C5"), .22); s.mix((w - cl) * ss(.008, .11, -s.curv) * .96, rgb("07080A"), .62); s.mix(cl * ss(.05, .20, -s.curv) * .85, rgb("121316"), .5)
         for k, (cx, cy, rl, rp) in HUB.items():
             an = np.arange(0, 6.2, .3); f, H = s.m.cast(k, np.r_[[(cx, cy)], np.c_[cx + rp * np.cos(an), cy + rp * np.sin(an)]]); c = H[0]; Q = H[1:]; Q = Q[abs(Q[:, 2] - np.median(Q[:, 2])) < .008]
             _, sv, vt = np.linalg.svd(Q - Q.mean(0)); n = vt[2] * np.sign(vt[2, 2]); d = s.p - c; h = d @ n; r = np.linalg.norm(d - h[:, None] * n, axis=1) * 1000; q = w * (abs(h) < .012) * (r < 24) * (s.n @ n > -.2); print(k, c.round(4), n.round(2))

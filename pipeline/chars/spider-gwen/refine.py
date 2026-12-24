@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """In-place refinement of models/spider-gwen.glb: local smoothing + repaint locked to the sculpted seams.
-Topology and UVs are untouched.   python3 pipeline/chars/spider-gwen/refine.py [input.glb] [output.glb]
+Triangles are untouched; UVs change only for sewn or stretched faces that had no usable texels (see rechart).   python3 pipeline/chars/spider-gwen/refine.py [input.glb] [output.glb]
 Default input is the committed GLB (git show bb14404:models/spider-gwen.glb). Units are metres; picks are (view az, x mm, y mm)."""
 import os, subprocess, sys, tempfile
 from pathlib import Path
@@ -21,6 +21,22 @@ WHITE, BLACK, PINK, WEB, RIM = rgb("ECEDF1"), rgb("0E0E12"), rgb("C8486A"), rgb(
 MAG, PURPLE, TEAL, SOLE, RUBBER = rgb("C24FC8"), rgb("4A1466"), rgb("2F8583"), rgb("E9E8E2"), rgb("23262B")
 
 FINS = (((270, 68, 688), (270, 45, 723), (270, 22, 735), (180, 61, 733), (180, 38, 714)), ((90, -66, 672), (90, -50, 695), (90, -34, 714), (180, -68, 719), (180, -43, 704)))
+
+
+# lace strands, object mm: over- and under-crossing runs from eyelet to eyelet (0 = planted shoe, 1 = raised shoe), and the lacing plane normal
+LACES = {0: ((0, .68, .73), 2.5, [
+        [(31.5, 59.4, 61.9), (23.8, 60.4, 62.2), (16.5, 57.5, 63.5), (12.3, 53.1, 64.5), (8.2, 49.4, 67.4)], [(32.4, 50, 73.9), (24.5, 51.7, 75.5), (14.8, 49.2, 77.8), (9.5, 46, 78.7), (4.9, 41.5, 80.2)],
+        [(10.6, 56.2, 57.3), (14.9, 58, 58.7), (19.6, 58.8, 63.7), (25.2, 53.7, 67.9), (30.5, 51.6, 73.4)], [(6.7, 48.2, 69.3), (11.2, 49.4, 71.1), (17.2, 50.2, 77.1), (22.8, 45.8, 80.8), (29.6, 43, 86.3)],
+        [(30.8, 42.4, 87.4), (25.3, 43.1, 87.4), (14.1, 41, 90.4), (8.5, 37.6, 91.8), (.8, 35.3, 94.4)], [(3.1, 40.7, 82.3), (8.9, 41.7, 84.9), (14.3, 41.7, 89.1), (21.1, 37.8, 94.1), (29, 36.3, 100.8)],
+        [(-1.6, 33.3, 94.1), (12.7, 36.9, 98.5), (30.1, 35.7, 101.1)],
+        [(24, 71.9, 47.9), (17.2, 68.4, 49.9), (13.5, 62.6, 50), (13.3, 58.3, 53.5), (10.6, 56.2, 57.3)], [(26.6, 70.1, 51.2), (30.3, 66.9, 53), (32.5, 63.6, 54.4)]]),
+    1: ((.16, -.41, .90), 2.5, [
+        [(-10.1, 118.7, -218.3), (-18.7, 111.7, -212.6), (-25.9, 107.1, -212.2), (-31, 102.7, -212.4)], [(-8.4, 104, -224.3), (-17.6, 95.2, -216.5), (-26.4, 90.1, -215.2), (-31.5, 86.2, -213.8)],
+        [(-7.4, 89.7, -228.2), (-16.6, 82, -220.4), (-26.1, 76.3, -218.3), (-32.1, 71.7, -215.2)], [(-33.1, 71.1, -216), (-20.1, 71.3, -219.7), (-6.8, 74.1, -230.6)],
+        [(-30.1, 116.8, -209.9), (-23.6, 116.5, -209.3), (-16.5, 113.3, -213.2), (-12.5, 109.6, -220.4), (-8.9, 105.6, -224.5)], [(-32.1, 101.8, -213.7), (-24.2, 101.4, -212.9), (-18.6, 98.4, -217.1), (-13.8, 94, -221.6), (-9.1, 90.3, -226.9)],
+        [(-33.1, 85.8, -215.2), (-25.6, 85.4, -215.4), (-19.2, 82.5, -220.3), (-12.9, 79.4, -226.1), (-7.6, 75.5, -229.6)]])}
+# lower edge of the rolled thumb cuff: plane point, normal towards the thumb tip
+CUFF = {1: ((.119, .5571, .0419), (-.164, -.747, .644)), -1: ((-.1285, .5557, .0434), (.053, -.734, .677))}
 
 
 class Surf:
@@ -190,21 +206,6 @@ def hoodshape(S, lin, hd):
         if m.max()<2e-4: break
         N=unit((S.N[k]*ow[...,None]).sum(1)); c=np.zeros((S.n,3)); c[lo]=-N*m[lo,None]; c=np.where((m>0)[:,None],c,S.L@c*(keep&(np.minimum(D,1)>.004))[:,None]); V=V+c
     print("lining push",m.max()*1e3); S.U=U0; S.update(); return V, dict(rim=rim,out=out,lv=lv,ov=ov)
-def webfield(S, lin, info, nsp=24):
-    """Lining coordinates: D = distance to the rim curve, phi = harmonic angle (rim arclength, 0..nsp)."""
-    a,b=S.faces()[:2]; rim=info["rim"]; P=S.U[rim]; q=np.vstack([P,P[:1]]); L=np.r_[0,np.cumsum(np.linalg.norm(np.diff(q,axis=0),axis=1))]; i0=np.argmin(P[:,1])
-    t=np.arange(0,L[-1],.0003); Q=np.stack([np.interp(t,L,q[:,k]) for k in range(3)],1)
-    lv=np.zeros(S.n,bool); lv[S.W[lin]]=True; d,j=cKDTree(Q).query(S.U); bd=np.zeros(S.n,bool); bd[rim]=True; bd&=lv
-    ph=2*np.pi*(L[:-1]-L[i0])/L[-1]; c=np.zeros((S.n,2)); c[rim]=np.stack([np.cos(ph),np.sin(ph)],1)
-    Lc,ar=cot(S,S.U); fr=np.nonzero(lv&~bd)[0]; A=Lc[fr][:,lv]; I=np.nonzero(lv)[0]; A=A.tocsr(); A=A@sp.eye(len(I)).tocsr(); K=Lc[fr][:,fr]; K=K-sp.diags(np.asarray(K.sum(1)).ravel())-sp.diags(np.asarray(Lc[fr][:,np.nonzero(bd)[0]].sum(1)).ravel())
-    rhs=-(Lc[fr][:,np.nonzero(bd)[0]]@c[bd]); c[fr]=splu((K+1e-9*sp.eye(len(fr))).tocsc()).solve(rhs)
-    q=lv&~bd
-    for _ in range(8): c2=S.L@c; c[q]=c2[q]
-    a,b=S.E.T; m=lv[a]&lv[b]; A=sp.coo_matrix((np.ones(2*m.sum()),(np.r_[a[m],b[m]],np.r_[b[m],a[m]])),(S.n,S.n)).tocsr(); A=sp.diags(1/np.maximum(np.asarray(A.sum(1)).ravel(),1))@A
-    for _ in range(40): c[lv]=.5*c[lv]+.5*(A@c)[lv]      # free the rim: spokes leave it straight
-    return d,c
-
-
 def shoelabels(S, k, RT):
     """Min-cut labels for one shoe: leg, sidewall/sole, toecap, laces, upper (bool face masks)."""
     c,U,W=S.fc,S.U,S.W; S.faces(); roi=((c[:,1]<.118)&(c[:,2]>-.06)) if k==0 else ((c[:,1]<.215)&(c[:,2]<-.13)); i=np.nonzero(roi)[0]
@@ -230,6 +231,13 @@ def shoelabels(S, k, RT):
     src=hard(C_); snk=hard(np.r_[T_,TL]); snk[lg]=1e3; q=sd; snk[S_]=1e3; cp=cut(S,src,snk,k=9,cvx=.5)&~sd&~lg
     ax=axis[-1]; bow=(np.linalg.norm(c-ax,axis=1)<(.034 if k==0 else .044))&(th<.0048)&(c[:,1]<(.0865 if k==0 else .146)); near=(d<(.021 if k==0 else .024))&(c[:,1]<(.0835 if k==0 else .144))
     lace=(np.where(near,np.clip((h-.00016)/.0004,-1,1.5),-1)*1.); lace=np.where(bow,1.2,lace); u=A/.004*1.2; src=np.where(lace>0,lace*u,0); snk=np.where(lace<0,-lace*u,0)+hard(T_)*0; src[TL]=1e3; snk[lg|sd|cp]=1e3; src[lg|sd|cp]=0
+    nn,hw,runs=LACES[k]; nn=unit(np.array(nn,float)); D=np.full(len(c),9.)                # distance to the strand runs, seen along the lacing normal
+    for r in runs:
+        r=np.array(r)/1000; t=np.r_[0,np.cumsum(np.linalg.norm(np.diff(r,axis=0),axis=1))]; q=np.arange(0,t[-1],.0003); Q=np.stack([gaussian_filter1d(np.interp(q,t,r[:,j]),6,mode="nearest") for j in range(3)],1); _=0
+        d,j=cKDTree(Q-np.outer(Q@nn,nn)).query(c-np.outer(c@nn,nn)); D=np.minimum(D,np.where(abs((c-Q[j])@nn)<.0055,d,9.))
+    lo=near&~bow&(c[:,1]<(.0665 if k==0 else .1205)); D=np.where(roi,D,9.); src=np.where(lo,0,src); snk=np.where(lo,0,snk); hw/=1000; on=D<hw*.66; src[on&~(lg|sd|cp)]=1e3; snk[on]=np.where((lg|sd|cp)[on],1e3,0); snk[lo&(D>hw*1.18)]=1e3; src[lo&(D>hw*1.18)]=0
+    for A_,B_ in (((15.5,74.1,46.6),(11.4,65.9,46)),((11.4,65.9,46),(8.6,52,45.6)),((32.7,72.8,51.8),(37.9,62.1,52.5)),((37.9,62.1,52.5),(39.8,46.5,50.4))) if k==0 else ():      # bow tails hang over the lacing
+        A_,B_=np.array(A_)/1000,np.array(B_)/1000; q=np.clip((c-A_)@(B_-A_)/((B_-A_)@(B_-A_)),0,1); q=np.linalg.norm(c-A_-q[:,None]*(B_-A_),axis=1); sh=lg|sd|cp; snk[(q<.0052)&~sh]=0; src[(q<.0026)&~sh]=1e3; q=(q>.0034)&(q<.0060)&(D>hw)&~sh&(c[:,1]<.0635); snk[q]=1e3; src[q]=0
     lc=cut(S,src,snk,k=4,cvx=0)&~(lg|sd|cp); return dict(roi=roi,leg=lg&roi,side=sd&roi&~lg,cap=cp,lace=lc,teal=roi&~(lg|sd|cp|lc),h=h)
 
 
@@ -344,7 +352,12 @@ class Painter:
         A, B = S.U[q[:, 0]], S.U[q[:, 1]]; n = np.maximum(np.ceil(np.linalg.norm(B - A, axis=1) / .00025).astype(int), 1) + 1; i = np.repeat(np.arange(len(q)), n); k = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n); t = (k / (n[i] - 1))[:, None]
         d = cKDTree(A[i] * (1 - t) + B[i] * t).query(s.p, distance_upper_bound=.003)[0]; return ss(-aa, aa, np.where(sel[s.f], 1, -1) * np.minimum(d, 1))
 
-    def edge(s, sel, sig=.001, aa=.0003, near=.0015):
+    def big(s, sel, area=2e-4):
+        """Drop small islands of a face set."""
+        a, b = s.S0.faces()[:2]; m = sel[a] & sel[b]; n = len(sel); lab = connected_components(sp.coo_matrix((np.ones(m.sum()), (a[m], b[m])), (n, n)), False)[1]; T = s.S0.U[s.S0.W]
+        A = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) / 2; return sel & (np.bincount(lab, A)[lab] > area)
+
+    def edge(s, sel, sig=.001, aa=.0003, near=.0015, inset=0.):
         """AA mask of a face set whose outline is smoothed along its length."""
         S = s.S; W = S.W; e = np.vstack([W[:, [0, 1]], W[:, [1, 2]], W[:, [2, 0]]]); f = np.tile(np.arange(len(W)), 3); key = e[:, 0] * S.n + e[:, 1]; o = np.argsort(key); tw = f[o[np.searchsorted(key[o], e[:, 1] * S.n + e[:, 0])]]
         B = e[sel[f] & ~sel[tw]]; nx = {}; Ps, Ts = [], []
@@ -359,9 +372,30 @@ class Painter:
             if L < .003: continue
             P, T = resample(P, [], min(sig, L / 12), .0002); Ps.append(P); Ts.append(T)
         P, T = np.vstack(Ps), np.vstack(Ts); d, i = cKDTree(P).query(s.p, distance_upper_bound=.006); hit = np.isfinite(d); i = np.where(hit, i, 0); side = ((s.p - P[i]) * np.cross(s.nr, T[i])).sum(1); lab = sel[s.f]; s.ed = d
-        return ss(-aa, aa, np.where(hit & (d < near), side, np.where(lab, 1., -1.)))
+        return ss(-aa, aa, np.where(hit & (d < near), side, np.where(lab, 1., -1.)) - inset)
 
     def tex(s, v): v = np.asarray(v, np.float32); return sum(v[s.vi[:, k]] * s.bc[:, k] for k in range(3))
+
+    def rechart(s, den=6000.):
+        """Sewn faces (all UVs at 0,0) and badly stretched faces get their own small isometric charts in free atlas space, next to a neighbour's chart."""
+        g = s.g; T = g.P[g.F].astype(float); uv = g.UV[g.F] * 4096.; E = np.linalg.norm(np.roll(T, -1, 1) - T, axis=2); k = E.argmax(1); I = np.arange(len(T)); r = (k[:, None] + np.arange(3)) % 3; T = T[I[:, None], r]; u = uv[I[:, None], r]      # longest edge first
+        L = E.max(1) + 1e-9; X = (T[:, 1] - T[:, 0]) / L[:, None]; v = T[:, 2] - T[:, 0]; a = (v * X).sum(1); h = np.linalg.norm(v - a[:, None] * X, axis=1) + 1e-9; ar = L * h / 2
+        ux = (u[:, 1] - u[:, 0]) / L[:, None]; sv = np.linalg.svd(np.stack([ux, (u[:, 2] - u[:, 0] - a[:, None] * ux) / h[:, None]], 2), compute_uv=False)
+        zero = abs(uv).max((1, 2)) < 1; bad = zero | ((sv[:, 1] < 1300) & (ar > 1e-7)); w = np.ones(len(T), bool); w[bad] = False; ctr = T.mean(1); tr = cKDTree(ctr[w]); near = np.nonzero(w)[0][tr.query(ctr)[1]]
+        m = g.raster(4096)["mask"]; occ = (gaussian_filter(m.astype(np.float32), 2.5, truncate=2) > 0).reshape(512, 8, 512, 8).any((1, 3)); F = g.F.copy(); nP, nU = [], []; n0 = len(g.P); lost = 0
+        for f in sorted(np.nonzero(bad)[0], key=lambda f: -L[f]):
+            c = uv[near[f]].mean(0) / 8; sc = min(den, 76 / L[f])
+            while True:
+                bw, bh = int(np.ceil((L[f] * sc + 9) / 8)), int(np.ceil((h[f] * sc + 9) / 8)); I_ = np.pad(np.cumsum(np.cumsum(occ, 0), 1), ((1, 0), (1, 0))); q = I_[bh:, bw:] - I_[:-bh, bw:] - I_[bh:, :-bw] + I_[:-bh, :-bw]; y, x = np.nonzero(q == 0)
+                if len(y) or sc < 1500: break
+                sc *= .8
+            if not len(y): lost += 1; continue
+            j = np.hypot(y - c[1], x - c[0]).argmin(); y, x = y[j], x[j]; occ[y:y + bh, x:x + bw] = True; o = np.array([x * 8 + 4.5, y * 8 + 4.5]); q = np.array([[0, 0], [L[f] * sc, 0], [a[f] * sc, h[f] * sc]]) + o; j = (k[f] + np.arange(3)) % 3
+            nP.append(g.F[f][j]); nU.append(q / 4096); F[f][j] = n0 + 3 * (len(nP) - 1) + np.arange(3)
+        src = np.r_[np.arange(n0), np.concatenate(nP)]; UV = np.vstack([g.UV, np.vstack(nU)]); use, inv = np.unique(F, return_inverse=True); F = inv.reshape(-1, 3); src = src[use]; print("rechart", bad.sum(), "zero", zero.sum(), "lost", lost, "verts", len(g.P), "->", len(use)); assert len(use) < 65535
+        s.newf = bad; g.F = F; g.UV = UV[use].astype(np.float32); g.P, g.N, g.T, g.weld = g.P[src], g.N[src], g.T[src], g.weld[src]; at = g.prim["attributes"]
+        for key, x in ((at["POSITION"], g.P), (at["NORMAL"], g.N), (at["TEXCOORD_0"], g.UV), (at["TANGENT"], g.T)): A = g.j["accessors"][key]; A["count"] = len(x); g.views[A["bufferView"]] = bytearray(x.nbytes); g._put(key, x)
+        g._put(g.prim["indices"], F.reshape(-1, 1)); g.tangents()
 
     def raster(s):
         g = s.g; m = g.raster(RES); hit = np.zeros(len(g.F), bool); hit[m["fid"][m["mask"]]] = True; k = np.nonzero(~hit)[0]          # sub-texel faces get their centroid texel
@@ -421,7 +455,7 @@ class Painter:
     def put(s, al, ro, h, em, lin):
         g, m = s.g, s.mask; full = lambda v: g.dilate(np.stack([s.grid(v[:, k]) for k in range(v.shape[1])], -1), m)
         g.set_image("albedo", full(al).clip(0, 255).round()); half = lambda a: a.reshape(RES // 2, 2, RES // 2, 2, 3).mean((1, 3)).clip(0, 255).round(); g.set_image("emissive", half(full(em)))
-        o = g.image("orm").astype(float); o = o.repeat(RES // len(o), 0).repeat(RES // o.shape[1], 1); ao = o[..., 0][m] / 255; ao = .35 + .65 * ao; ao = ao + (np.maximum(ao, .8) - ao) * lin
+        o = g.image("orm").astype(float); o = o.repeat(RES // len(o), 0).repeat(RES // o.shape[1], 1); ao = o[..., 0][m] / 255; q = s.newf[s.f]; ao[q] = ao[~q][cKDTree(s.p[~q][::4]).query(s.p[q])[1] * 4]; ao = .35 + .65 * ao; ao = ao + (np.maximum(ao, .8) - ao) * lin
         g.set_image("orm", half(full(np.stack([ao * 255, ro * 255, ro * 0], 1))))
         H = gaussian_filter(full(h[:, None])[..., 0], .5 * RES / 2048) / (.000636 * 2048 / RES); gy, gx = np.gradient(H); nn = unit(np.stack([-gx, gy, np.ones_like(gx)], -1))
         nn = unit(nn.reshape(RES // 2, 2, RES // 2, 2, 3).mean((1, 3))); g.set_image("normal", ((nn * .5 + .5) * 255).round().clip(0, 255))
@@ -439,10 +473,10 @@ class Painter:
 
     def gloves(s):
         N = len(s.p); G, W = np.zeros(N), np.zeros(N)
-        spk = {1: [[(735, -138), (680, -136), (640, -128), (600, -122), (530, -125)], [(710, -87), (650, -86), (600, -88), (530, -80)], [(700, -30), (680, -30), (650, -41), (610, -45), (590, -43), (565, -36), (530, -30)],
+        spk = {1: [[(735, -138), (680, -136), (640, -128), (610, -124), (590, -130), (575, -150), (556, -176), (530, -180)], [(710, -87), (650, -86), (600, -90), (530, -90)], [(700, -30), (680, -30), (650, -41), (610, -45), (590, -43), (565, -36), (530, -30)],
                    [(705, 18), (680, 19), (640, 15), (600, 12), (565, 20), (530, 21)], [(728, 73), (690, 76), (650, 76), (620, 70), (600, 65), (568, 66), (530, 60)],
                    [(748, 133), (690, 137), (652, 138), (625, 126), (610, 116), (570, 118), (530, 108)], [(745, 177), (690, 174), (650, 174), (620, 168), (590, 158), (560, 153), (530, 152)]],
-               -1: [[(728, -120), (700, -118), (640, -110), (600, -107), (570, -108), (524, -115)], [(695, -70), (650, -66), (610, -70), (575, -72), (524, -75)], [(690, -13), (660, -17), (620, -27), (590, -27), (565, -23), (524, -23)],
+               -1: [[(728, -120), (700, -118), (640, -110), (600, -110), (580, -122), (565, -146), (550, -166), (524, -172)], [(695, -70), (650, -66), (610, -73), (580, -84), (524, -84)], [(690, -13), (660, -17), (620, -27), (590, -27), (565, -23), (524, -23)],
                     [(695, 30), (650, 30), (600, 29), (570, 37), (524, 37)], [(720, 84), (670, 88), (640, 90), (610, 88), (565, 95), (524, 90)], [(735, 150), (700, 146), (650, 146), (620, 138), (590, 133), (560, 141), (524, 140)],
                     [(735, 195), (690, 191), (645, 190), (610, 183), (590, 177), (550, 170), (524, 168)]]}
         rings = {1: (.698, .666, .638, .611, .583, .556), -1: (.690, .657, .630, .605, .579, .552)}
@@ -450,27 +484,34 @@ class Painter:
             A = s.arm(sg); t = np.zeros(s.S.n); t[A["id"]] = 1; ina = (s.tex(t) > .5) & (s.p[:, 1] < .77); P = s.p[ina]; th, r = s.cyl(sg, P); y = P[:, 1]; nr = s.nr[ina]
             sd = np.interp(th, *A["cuff"]) - y                                 # below the cuff groove
             hem = A["hem"] - .0012 * np.ones(len(y)); palm = (P[:, 2] < .004); hem = hem + .005 * ss(.006, -.004, P[:, 2])
-            thumb = ss(.029, .031, P[:, 2]) * ss({1: .1285, -1: .1335}[sg] + .0006, {1: .1285, -1: .1335}[sg] - .0006, P[:, 0] * sg) * ss(.5575, .5565, y + (P[:, 2] - .040) * -.45 - (.006 * ss(.040, .046, P[:, 2]) if sg < 0 else 0))
-            low = np.minimum(sd, y - hem); g = ss(-.0004, .0004, low) * (1 - thumb)
+            smin = lambda a, b, k: (a + b - np.sqrt((a - b) ** 2 + k * k)) / 2
+            C, nn = (np.array(q) for q in CUFF[sg]); d = P - C; ax = next(q[3] for q in s.fing if q[4] == sg and s.S.U[q[0], 2].mean() > .042); rt = np.linalg.norm(d - np.outer(d @ ax, ax), axis=1)
+            th_ = smin(d @ unit(nn), .0108 - rt, .002)                         # > 0 on the thumb, below its rolled cuff
+            low = smin(np.minimum(sd, y - hem), -th_, .003) + .0002; g = ss(-.0004, .0004, low)
             Y = np.array([np.interp(y, *(np.array(sorted(q), float).T * [[.001], [1]])) for q in spk[sg]]); D = (th - Y + 180) % 360 - 180   # signed angle to each spoke
             r_ = np.maximum(r, .012); ds = np.radians(abs(D)).min(0) * r_
             a = np.where(D >= 0, D, D + 360).min(0); b = np.where(D < 0, -D, 360 - D).min(0); f = a / (a + b + 1e-9); gap = np.radians(a + b) * r_
-            bow = .32 * np.clip(gap, .008, .016) * (1 - (2 * f - 1) ** 2); dr = np.min([abs(y - (q - .002 + bow)) for q in rings[sg]], 0)
+            bow = .32 * np.clip(gap, .008, .016) * (1 - (2 * f - 1) ** 2); sgm = np.where(D >= 0, D, D + 360).argmin(0); ry = [y - (q - .002 + bow) for q in rings[sg]]; ry[-1] = np.where(sgm < 2, 1, ry[-1]); dr = np.min(np.abs(ry), 0)      # no lowest ring across the thumb
+            back = (th > -145) & (th < -35) & (nr[:, 2] < .35); k = abs(y - .581) < .0015; k &= abs(D[1]) < 6; x1 = np.median(P[k, 0]); e = abs(P[:, 0] - x1) / np.sqrt(np.clip(1 - nr[:, 0] ** 2, .05, 1))      # over the thumb pad: straight down to the cuff
+            ds = np.where(y < .581, np.where(back, np.minimum(e, ds), ds), ds); near1 = abs(D).argmin(0) == 1; ds = np.where((y < .581) & near1, np.where(back, e, 1), ds)
+            k = (y < .563) & (r < .0150) & (th > -148) & (th < 60) & (nr[:, 2] < .3); dr = np.where(k, 1, dr); ds = np.where(k & ~near1, 1, ds)
+            ds = np.where((y < rings[sg][-1] - .0010) & (r < (.018 if sg > 0 else .0135)) & ~near1 & (th_ < -.004), 1, ds); ds = np.where((y < .581) & (th > -145) & (th < 10) & (nr[:, 2] < .35), np.minimum(ds, e), ds)      # strands stop where the hand axis runs close to the palm
             line = lambda d, w: ss(w + .0003, w - .0003, d)
-            wb = np.maximum.reduce([line(ds, .00065), line(dr, .00065) * (y < np.interp(th, *A["cuff"]) - .003), line(abs(low - .0014), .0008)]); G[ina], W[ina] = g, wb * g
+            wb = np.maximum.reduce([line(ds, .00065), line(dr, .00065) * (y < np.interp(th, *A["cuff"]) - .003), line(abs(low - .0009), .0009)]); G[ina], W[ina] = g, wb * g
         return G, W
 
     def lining(s):
         """Hood lining: whole inward-facing region; web = harmonic spokes + scalloped rings at constant distance from the rim."""
-        S = s.S; m = s.edge(s.lin, .0011, near=.0014); k = ss(.952, .944, s.p[:, 1]); m += (s.edge(s.lin, .0045, near=.0038) - m) * k; m *= 1 - ss(1.02, 1.03, s.p[:, 1]) * ss(-.1, .1, (s.nr * unit(s.p - np.array([-.001, 1.02, .03], np.float32))).sum(1)); D, c = webfield(S, s.lin, s.info); d = s.tex(D); cc = np.stack([s.tex(c[:, k]) for k in (0, 1)], 1); W = S.W; F = np.nonzero(s.lin)[0]; nsp = 19
-        ph = np.arctan2(cc[:, 1], cc[:, 0]) / (2 * np.pi) * nsp + .5; tri = S.U[W[F]]; n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]); A2 = np.maximum(np.linalg.norm(n, axis=1), 1e-14); n = n / A2[:, None]
-        grad = lambda v: sum(np.cross(n, tri[:, (k + 2) % 3] - tri[:, (k + 1) % 3]) * v[W[F, k]][:, None] for k in range(3)) / A2[:, None]
-        cm = c[W[F]].mean(1); gp = np.linalg.norm(grad(c[:, 1]) * cm[:, :1] - grad(c[:, 0]) * cm[:, 1:], axis=1) / (cm ** 2).sum(1) / (2 * np.pi) * nsp; gv, gw = np.zeros(S.n), np.zeros(S.n) + 1e-20
-        for k in range(3): np.add.at(gv, W[F, k], gp * A2); np.add.at(gw, W[F, k], A2)
-        gr = np.clip(s.tex(S.blur(gv / gw, 6)), 15, 400); fr = ph - np.floor(ph); w = abs(ph - np.round(ph)) / gr; gap = np.clip(1 / gr, .005, .018); r = (d + .30 * gap * (1 - (2 * fr - 1) ** 2) - .0085) / .0135; rr = np.where(r > -.4, abs(r - np.round(r)) * .0135, 1)
-        w = np.where((r < .05) & (s.p[:, 1] < .954), 1, w)                                   # on the lapels spokes end on the first ring
-        inv = ~((ph > -.02) & (ph < 1.02))                                              # V tip stays plain: rings end on its two spokes
-        return m, np.maximum(ss(.0009, .0004, w), ss(.0009, .0004, rr) * inv)
+        S = s.S; p = s.p; m = s.edge(s.lin, .0011, near=.0014); k = ss(.952, .944, p[:, 1]); m += (s.edge(s.lin, .0045, near=.0038) - m) * k; m *= 1 - ss(1.02, 1.03, p[:, 1]) * ss(-.1, .1, (s.nr * unit(p - np.array([-.001, 1.02, .03], np.float32))).sum(1))
+        i = np.nonzero(m > 0)[0]; P = p[i].astype(float); n = unit(np.stack([s.tex(S.blur(S.N[:, k], 4))[i] for k in range(3)], 1)); r = S.U[s.info["rim"]]; r = np.roll(r, -r[:, 1].argmin(), 0); r = r[(r[:, 1] < .950) & (np.arange(len(r)) >= 0)]
+        az = np.degrees(np.arctan2(r[:, 0], r[:, 2])); o = np.argsort(az); az, r = az[o], r[o]; q = np.arange(-180, 180, 1.); o = (az > -46) & (az < 34)     # lower rim / floor corner as (radius, height) over azimuth
+        A_ = np.r_[-180, -90, -65, az[o], 60, 90, 180]; rb, yb = (gaussian_filter1d(np.interp(q, A_, np.r_[[k[0], k[1], k[2]], v[o], [k[2], k[1], k[0]]]), 6, mode="wrap") for k, v in (((.052, .066, .070), np.hypot(r[:, 0], r[:, 2])), ((.957, .955, .953), r[:, 1])))
+        pitch = 15.; R_ = np.maximum(np.hypot(P[:, 0], P[:, 2]), .01); a = np.degrees(np.arctan2(P[:, 0], P[:, 2])); ph = a / pitch + .5; hz, vt = (np.maximum(np.interp(a, np.r_[q, 180], np.r_[v, v[0]]) * k - s_, 0) for v, k, s_ in ((rb, 1, R_), (-yb, 1, -P[:, 1])))
+        d = np.hypot(hz, vt); gB = np.stack([-hz * P[:, 0] / R_, vt, -hz * P[:, 2] / R_], 1) / np.maximum(d, 1e-6)[:, None]      # floor: inwards, wall: upwards, so every ring meets every spoke once
+        tan = lambda v: np.linalg.norm(v - n * (v * n).sum(1, keepdims=True), axis=1)       # gradient measured along the surface -> constant line width
+        gs = tan(np.stack([P[:, 2], 0 * R_, -P[:, 0]], 1) / R_[:, None]); gap = R_ * np.radians(pitch); w = abs(ph - np.round(ph)) * gap / np.maximum(gs, .3)
+        fr = ph - np.floor(ph); u = 2 * fr - 1; am = .09 + .11 * ss(.955, .975, P[:, 1]); rg = (d + am * gap * (1 - u * u) - .0105) / .0140; gr = np.maximum(tan(gB), .3) * np.hypot(1, 4 * am * u); rr = np.where(rg > -.4, abs(rg - np.round(rg)) * .0140, 1) / gr; w = np.where((rg < 0) & (P[:, 1] < .950) & (abs(ph - .5) < 3), 1, w)      # front lapels: spokes run from the first ring to the neck
+        wb = np.zeros(len(p)); wb[i] = np.maximum(ss(.0009, .0005, w) * ss(.1, .22, gs), ss(.0009, .0005, rr) * ss(.1, .22, tan(gB))); return m, wb
 
     def stripes(s):
         S, U = s.S, s.S.U; x, y, z = s.p.T; N = len(x); st, tone, edge = np.zeros(N), np.zeros(N), np.zeros(N); X = np.array([1., 0, 0])
@@ -508,8 +549,8 @@ class Painter:
         O = {k: np.zeros(len(s.p)) for k in ("any", "teal", "white", "sole", "line")}; s.shoeF = np.zeros(len(s.S.W), bool)
         for k in (0, 1):
             L = shoelabels(s.S0, k, s.RT); dn = np.array([.041, -.987, -.154]) if k == 0 else np.array([-.502, -.215, -.838]); sh = L["roi"] & ~L["leg"]; body = s.edge(sh, .0012); s.shoeF |= sh
-            O["any"] = np.maximum(O["any"], body); O["teal"] = np.maximum(O["teal"], body); w = np.maximum.reduce([s.edge(L["side"], .0065, near=.0045), s.edge(L["cap"], .003, near=.004), s.edge(L["lace"], .0007, near=.0010)])
-            O["white"] = np.maximum(O["white"], w * body); O["sole"] = np.maximum(O["sole"], s.region(L["side"] & (s.S0.fn @ dn > .8)))
+            O["any"] = np.maximum(O["any"], body); O["teal"] = np.maximum(O["teal"], body); w = np.maximum.reduce([s.edge(L["side"], .0065, near=.0045), s.edge(L["cap"], .003, near=.004), s.edge(s.big(L["lace"], 4e-5), .0011, near=.0014)])
+            O["white"] = np.maximum(O["white"], w * body); sl = L["side"] & (s.S0.fn @ dn > .8); sl = s.big(sl); sl = ~s.big(~sl); O["sole"] = np.maximum(O["sole"], s.edge(sl, .005, near=.0040, inset=.0016))
         return O
 
 
@@ -517,4 +558,4 @@ if __name__ == "__main__":
     src = sys.argv[1] if len(sys.argv) > 1 else None
     if not src:
         src = tempfile.mktemp(suffix=".glb"); Path(src).write_bytes(subprocess.check_output(["git", "-C", str(ROOT), "show", BASE]))
-    P = Painter(src); P.geometry(); P.paint(); P.g.save(sys.argv[2] if len(sys.argv) > 2 else ROOT / "models/spider-gwen.glb")
+    P = Painter(src); P.geometry(); P.rechart(); P.paint(); P.g.save(sys.argv[2] if len(sys.argv) > 2 else ROOT / "models/spider-gwen.glb")

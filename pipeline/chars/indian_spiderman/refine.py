@@ -59,9 +59,11 @@ def rebuild(g, P, UV, F):
 def reatlas(g):
     """Fresh low-stretch charts for the finished surface (every map is repainted anyway); the head gets 1.35x density. Needs `pip install xatlas`."""
     import xatlas
-    U = g.U.astype(float); W = g.weld[g.F]; V = U * (1 + .35 * ss(.980, .995, U[:, 1]))[:, None]; at = xatlas.Atlas(); at.add_mesh(V.astype(np.float32), W.astype(np.uint32))
+    U = g.U.astype(float); W = g.weld[g.F]; V = 40 * U * (1 + .35 * ss(.980, .995, U[:, 1]))[:, None]  # x40: xatlas drops faces under a fixed area
+    at = xatlas.Atlas(); at.add_mesh(V.astype(np.float32), W.astype(np.uint32))
     c, p = xatlas.ChartOptions(), xatlas.PackOptions(); c.max_cost = 4.; c.max_iterations = 2; p.padding = 7; p.resolution = 4096; p.create_image = False; at.generate(c, p); v, f, uv = at[0]
-    assert at.atlas_count == 1 and (v[f] == W).all(); print(f"atlas: {at.chart_count} charts, {at.utilization:.0%} used, {1e3 * max(at.width, at.height) / 4096 / at.texels_per_unit:.2f} mm per 4K texel")
+    assert at.atlas_count == 1 and (v[f] == W).all(); print(f"atlas: {at.chart_count} charts, {at.utilization:.0%} used, {25 * max(at.width, at.height) / 4096 / at.texels_per_unit:.2f} mm per 4K texel")
+    v = v.astype(np.int64); assert not (np.abs(uv).sum(1) == 0)[f].all(1).any()
     q = uv * [at.width, at.height] / max(at.width, at.height) if uv.max() <= 1 else uv / max(at.width, at.height); rebuild(g, U[v], q, f.astype(np.int64)); arm = np.zeros(len(g.U), g.arm.dtype); soft = np.zeros(len(g.U), bool); arm[g.weld] = g.arm[v]; soft[g.weld] = g.soft[v]; g.arm, g.soft = arm, soft
 
 
@@ -218,6 +220,12 @@ def geometry(g):
     for _ in range(3):
         t, yy, r = neck_uv(U); m = win(.948, .973, yy, .004) * (1 - ss(.9, 1.2, np.abs(t))) * (r < .055); j = np.nonzero(m > .01)[0]; Nn = unit(vnormal(U, W)); o, Nq = fit(U[j], unit(Nn[j] + (A @ Nn)[j]), np.full(len(j), .016), U, Nn, np.ones(n) * 1e-6, .0004, 160)
         U = U.copy(); U[j] += Nq * (o * m[j])[:, None]; U = U + .3 * m[:, None] * (L @ U)
+    # leftover folded slivers on otherwise smooth cloth: relax just those vertices
+    for _ in range(40):
+        fn = np.cross(U[W[:, 1]] - U[W[:, 0]], U[W[:, 2]] - U[W[:, 0]]); q = np.zeros(n, bool); q[W[((unit(fn) * unit(unit(vnormal(U, W))[W].sum(1))).sum(1) < .45) & (np.maximum(w, k)[W] > .4).any(1)]] = 1
+        if not q.any(): break
+        U = U + .5 * q[:, None] * (L @ U)
+    print("folded left", q.sum())
     # toes: rounded lobes pressed into the shoe tip
     y0 = U[:, 1].min(); U[:, 1] -= y0; toe, lobe = toes(U)[:2]; Nv = unit(vnormal(U, W)); U -= Nv * (.0012 * toe * lobe ** 3 * ss(.0, .004, U[:, 1]))[:, None]
     g.soft = np.maximum(w, k) > .4
@@ -368,7 +376,7 @@ class Painter:
         x, y, z = p.T; sx = np.abs(x - XC); th = angle(p); R = {}
         tn = np.degrees(np.arctan2(x - XC, z + .022)); ctop = .9755 - .0245 * np.clip(1 - np.abs(tn) / 27, 0, 1) ** 1.1
         t, ys, r = s.skull; rad = np.hypot(x - XC, z); i = (180 - np.abs(th)) / 4; j = (y - ys[0]) / (ys[1] - ys[0]); sk = map_coordinates(r, [np.clip(j, 0, len(ys) - 1), i], order=1)
-        hd = rad - sk - .0030; R["deep"] = rad - sk; near_ = (z > .02) & (y > 1.02) & (y < 1.09); hd[near_] -= .006 * (poly_sd(face_uv(p[near_]), deg(EYE)) < .004); hd = np.minimum(hd, (y - 1.004) * 3); up = y - np.interp(np.abs(th), *HAIRLINE.T) + .0005
+        hd = rad - sk - .0030; R["deep"] = rad - sk; near_ = (z > .02) & (y > 1.02) & (y < 1.09); hd[near_] -= .0016 * (poly_sd(face_uv(p[near_]), deg(EYE)) < .004); hd = np.minimum(hd, (y - 1.004) * 3); up = y - np.interp(np.abs(th), *HAIRLINE.T) + .0005
         ear = (np.abs(th) > 82) & (np.abs(th) < 126) & (y > 1.010) & (y < 1.079) & (rad < .0715) & (rad > .030); hd[(ear & (y < 1.074)) | ((x < 0) & (np.abs(th) > 66) & (y < np.interp(np.abs(th), *HAIRLINE.T) - .004) & (y > 1.0))] = -1
         curl = (sx > .046) & (y > .98) & (y < 1.02) & (rad > .062) & (x > 0); R["hair"] = np.where(curl, 1., np.maximum(ss(-AA, AA, hd), ss(-AA, AA, up) * (y > 1.0))) * (y > .975)
         R["head"] = ss(-AA, AA, y - ctop) * (arm == 0); R["ctop"] = ctop; R["tn"] = tn
@@ -516,6 +524,10 @@ class Painter:
 
 
 def maps(g):
+    fn = np.cross(g.U[g.weld[g.F[:, 1]]] - g.U[g.weld[g.F[:, 0]]], g.U[g.weld[g.F[:, 2]]] - g.U[g.weld[g.F[:, 0]]]).astype(float); fu, W, nv = unit(fn), g.weld[g.F], unit(vnormal(g.U.astype(float), g.weld[g.F]))
+    for _ in range(4):                                       # vertex normals follow the dominant surface, not stray slivers
+        q = np.zeros_like(nv); [np.add.at(q, W[:, i], fn * np.maximum((fu * nv[W[:, i]]).sum(1), .02)[:, None] ** 2) for i in range(3)]; nv = unit(q)
+    g.N = nv[g.weld].astype(np.float32); g.tangents()
     pt = Painter(g); pt.cuff = {-1: .513, 1: .5135}; W = g.weld[g.F]; CN = corner_normals(pt.U, W, pt.soft)
     from scipy.ndimage import distance_transform_edt
     def owners(S):

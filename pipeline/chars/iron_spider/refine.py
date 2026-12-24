@@ -131,6 +131,7 @@ class Suit:
         d = unit(A3(-.86, 0, .5)); c = A3(-.243, 0, -.099); a = (U - c) @ d; y = U[:, 1]; f = (y < .10) & (U[:, 0] < -.18) & (np.abs(U[:, 2] + .09) < .07) & (s.md > .05)
         t = a + ss(.084, .050, y) * ss(-.004, .024, a) * .060; q = np.where(f, t - a, 0); U += d * q[:, None]; U[:, 1] -= np.where(f, np.clip((t - .004) / .078, 0, 1) * .031 * ss(.10, .055, y), 0)
         k = f * ss(.02, .07, t); m = .0215; U[:, 1] = np.where(k > 0, U[:, 1] + k * (U[:, 1] - .012) * .5, U[:, 1]); s.toe = f & (q > .001)
+        e = np.cross(A3(0, 1, 0), d); e0 = np.median((U[f & (t > .035)] - c) @ e); lat = (U - c) @ e - e0; k = f * ss(.030, .078, t); U += e * (lat * k * .85)[:, None]; U -= d * (f * ss(.050, .090, t) * .012 * np.clip((lat / .014) ** 2, 0, 1.5))[:, None]
         L = np.full(s.n, .042); e = ss(.030, 0, s.md); L = L * (1 - e) + .0035 * e; p = U0 - HO
         L = np.where(p @ HU > -.035, np.maximum(L, .080 * (s.md > .03)), L)
         h = np.max([ss(-.006, .008, s.arm[sg](U0)[0] - WRI[sg]) * (s.D[k] < .2) for sg, k in ((1, 'rh'), (-1, 'lh'))], 0)
@@ -147,6 +148,17 @@ class Suit:
         s.leg = {-1: Axis([(-.243, .045, -.097), (-.243, .075, -.099), (-.2535, .131, -.09), (-.258, .185, -.069), (-.257, .222, -.045), (-.225, .262, -.032), (-.175, .292, -.034), (-.11, .318, -.036)], (-.8, .25, .6), -1),
                  1: Axis([(.245, .055, .14), (.213, .094, .139), (.166, .14, .148), (.125, .182, .146), (.095, .205, .146), (.064, .236, .13), (.045, .279, .085), (.02, .32, .035)], (.45, .6, .65), 1)}
 
+        s.fing, s.fd, s.fl, s.fax = np.full(s.n, -1), np.full(s.n, 9.), [], []                 # one chart per finger: geodesic distance from its own tip
+        for sg, k in ((1, "rh"), (-1, "lh")):
+            S = s.arm[sg](s.U)[0]; w = np.nonzero((np.abs(S - WRI[sg]) < .004) & (s.D[k] < .2))[0]; v = np.where((s.D[k] < .25) & (S > WRI[sg]), dijkstra(s.G, indices=w, min_only=True), -1); tips = []
+            for i in np.argsort(-v)[:4000]:
+                if v[i] < .03: break
+                if any(np.linalg.norm(s.U[i] - s.U[j]) < .016 for j in tips) or v[i] < v[s.G[i].indices].max(): continue
+                d = dijkstra(s.G, indices=i); rad = lambda a: np.linalg.norm(s.U[np.abs(d - a) < .003] - s.U[np.abs(d - a) < .003].mean(0), axis=1).mean()
+                if rad(.016) > .008: continue
+                tips.append(i); ln = next((a for a in np.arange(.022, .07, .002) if rad(a) > .0076), .06) - .002; C = [s.U[np.abs(d - a) < .0035].mean(0) for a in np.arange(.006, ln + .004, .006)]
+                j = (d < ln + .004) & (d < s.fd); s.fing[j] = len(s.fl); s.fd = np.where(j, d, s.fd); s.fl.append(ln); s.fax.append(Axis([s.U[i]] + C, unit(A3(.2, .9, .3)), sg, .01))
+            print("fingers", k, len(tips), np.round(s.fl[-len(tips):], 3))
         s.foot = {}
         for sg, (ank, toe) in {-1: (A3(-.243, .062, -.099), A3(-.86, 0, .5)), 1: (A3(.232, .066, .136), None)}.items():
             q = s.U - ank; f = np.nonzero((np.linalg.norm(q * [1, 0, 1], axis=1) < .13) & (s.U[:, 1] < .06) & (s.md > .03) & (np.sign(s.U[:, 0]) == sg))[0]; P = s.U[f]
@@ -188,14 +200,14 @@ class Suit:
                 id = np.nonzero((s.mi == i) & (s.md < 0) & (s.mu_s > a + e) & (s.mu_s < b - e))[0]; P = s.U[id]; g = s.mu_s[id]; A = np.c_[g - g.mean(), np.ones(len(g))]; k3 = np.linalg.lstsq(A, P, rcond=None)[0]; T = unit(k3[0]); c = k3[1]
                 x = unit(np.cross(T, A3(.3, .8, .5))); y = np.cross(T, x); q = P - c; z = q @ T; th = np.arctan2(q @ y, q @ x); w = np.maximum(dep[id] - .0004, 0); G = np.radians(np.arange(0, 360, 5))
                 H = (w[:, None] * np.exp((np.cos(th[:, None] - G) - 1) / .06)).sum(0) / np.exp((np.cos(th[:, None] - G) - 1) / .06).sum(0); h2 = H.copy()
-                if (k, u) == ("ur", 2): o = A3(0, -.4, 1); o = unit(o - T * (o @ T)); s.slot.append((i, c, T, o, np.cross(T, o), np.zeros(2), z.min() + .002, z.max() - .002))      # the face seen from the front
+                if (k, u) == ("ur", 2): o = A3(0, -.4, 1); o = unit(o - T * (o @ T)); s.slot.append((i, c, T, o, np.cross(T, o), np.zeros(2), z.min() + .013, z.max() - .013))      # the face seen from the front
                 for n in range(3):
                     j = h2.argmax()
                     if n == 2 and h2[j] < 3.5e-4: break
                     o = np.cos(G[j]) * x + np.sin(G[j]) * y; m = np.cross(T, o); print("slot", k, u, n, int(np.degrees(G[j])), round(H[j] * 1e3, 2), np.round([z.min(), z.max()], 3), "r", np.linalg.norm(q - z[:, None] * T, axis=1).mean().round(4))
                     r = q @ o > .002; W = w[r] * np.exp(-((q[r] @ m) / .005) ** 2); B = np.c_[z[r], np.ones(r.sum())]; f = np.linalg.lstsq(B * W[:, None], (q[r] @ m) * W, rcond=None)[0] if H[j] > 2e-4 else np.zeros(2)
                     if np.abs(f @ [z.max(), 1]) > .006 or np.abs(f @ [z.min(), 1]) > .006: f[:] = 0
-                    s.slot.append((i, c, T, o, m, f, z.min() + .002, z.max() - .002)); h2 = np.where(np.cos(G - G[j]) > .2, -1, h2)
+                    s.slot.append((i, c, T, o, m, f, z.min() + .013, z.max() - .013)); h2 = np.where(np.cos(G - G[j]) > .2, -1, h2)
 
     # ---- texels ----------------------------------------------------------------------------------------------------
     def raster(s):
@@ -257,6 +269,7 @@ class Suit:
         for y0 in (598, 668, 738): L.groove(np.where(sp_ & (x > 158), np.abs(y - y0 - 22 * (np.abs(x - 190) / 22).clip(0, 1) + 22) * u, 9), .0005, soft=1)
         L.side = sdf(SIDE, x, y); L.fill(sdf(PANTS, x, y) * u, "navy")
         for r in (13, 25, 37): L.groove(np.where((x > 62 + r * .6) & (x < 170), np.abs(y - np.interp(x, [66, 84, 156, 300], [888, 874, 848, 788]) - r), 99) * u, .0006, soft=1)
+        L.gold(np.where(x < 78, np.abs(y - 884) * u - .0021, 9))
         for P in (LEG_C, LEG_A, LEG_B, HEX): L.gold(sdf(grow(P, 8), x, y) * u)
         for P in (LEG_C, LEG_A, LEG_B, HEX):
             q = sdf(P, x, y); L.fill(q * u, "navy", h=.0002)
@@ -286,6 +299,10 @@ class Suit:
         s.web(L, S, th, r, .0125, 30); E, Wr = ELB[sg], WRI[sg]
         A = s.arm[sg]; b = A.B[-1]; lat = (p - A.C[-1]) @ b + .004; nb = np.sqrt(np.maximum(1 - (s.nr[i] @ b) ** 2, 0)); nt = np.sqrt(np.maximum(1 - (s.nr[i] @ A.T[-1]) ** 2, 0)); H = Layer(len(p)); H.red()      # hand: planar web, line width corrected for slope
         k3 = np.abs((lat / .0092) % 1 - .5) * 2; H.groove(np.where(nb > .6, per(lat, .0092) / np.maximum(nb, .1), 9), .0005); H.groove(np.where(nt > .5, per(S + .0036 * (1 - k3 ** 2), .0125) / np.maximum(nt, .1), 9), .0005); L.over(WRI[sg] - .004 - S, H)
+        fg = s.fing[s.vi[i]].max(1)                                                          # fingers: closed rings and three straight seams, plain cap at the tip
+        for n in np.unique(fg[fg >= 0]):
+            q = np.nonzero(fg == n)[0]; v = s.fd.copy(); v[s.fing != n] = s.fl[n] + .006; d = s.tex(v, p[q], i[q]); _, ft, fr = s.fax[n](p[q]); G = Layer(len(q)); G.red(); G.groove(np.where(d > .0095, np.radians(per(ft, 120)) * fr, 9), .00045)
+            G.groove(np.where(d < s.fl[n] - .003, np.abs(((d - .009) / .0115 + .5) % 1 - .5) * .0115, 9), .00045); G.groove(np.abs(d - s.fl[n]), .0005); L.over(d - s.fl[n], G, q)
         # upper arm: navy with a red webbed outer strip
         up = S - (E - .004 + .008 * c); L.fill(np.maximum(up, (52 - a) * ar), "navy", h=.0002); L.groove(np.where(up < 0, np.abs((52 - a) * ar), 9), .0006)
         for q in (.030, .062): L.groove(np.where((a > 60) & (up < -.006), np.abs(S - (E - .02 - q) - .010 * np.abs((a - 110) / 50)), 9), .0005, soft=1)
@@ -309,18 +326,15 @@ class Suit:
         up = -top - .024 - .012 * v
         X, Y = a * ar * 1000, up * 1000
         for P in ([(0, 14), (14, 20), (24, 32), (24, 48), (16, 60), (16, 150)], [(48, 5), (48, 58), (56, 68), (56, 170)]): L.groove(seg(P, X, Y) / 1000, .0006, soft=1)
-        F, m, o, low = s.foot[sg]; fs, ft, fr = F(p); w = Layer(len(p)); w.AA = .0002 if sg > 0 else .0006; tip = F.s[-1] - .03 - .013; s.web(w, fs, ft, fr, .021 if sg > 0 else 1., 45, .006); v = Layer(len(p)); v.red(); w.over(tip - .003 - fs, v); w.groove(np.abs(fs - tip + .003), .0006); q = (p - o) @ m; L.over(q, w); L.groove(np.abs(q), .0008)
+        F, m, o, low = s.foot[sg]; fs, ft, fr = F(p); w = Layer(len(p)); w.AA = .0002 if sg > 0 else .0003; tip = F.s[-1] - .03 - .013; s.web(w, fs, ft, fr, .021, 45, .006); v = Layer(len(p)); v.red(); w.over(tip - .003 - fs, v); w.groove(np.abs(fs - tip + .003), .0006); q = (p - o) @ m; L.over(q, w); L.groove(np.abs(q), .0008)
         q = p[:, 1] - low(p); L.fill(np.where(np.abs(p[:, 1]) < .06, q - .0045, 9), "sole", h=-.0004); return L, L.h
 
     def mech(s, p, i, k):
         L = Layer(len(p)); L.base("gold"); d = s.tex(s.dep, p, i); m = s.tex(s.mu_s, p, i); J = np.array([JOINT[a] for a in MECH])[s.mi[s.vi[i, 0]]]; j = np.abs(m[:, None] - J).min(1)
-        j0 = J[:, 0]; d = np.where(m < j0 - .050, np.where(m > .02, d, 0), 0); L.fill(.0010 - d, "channel", h=-.0004); L.groove(np.where(d > .0013, per(m, .0055), 9), .0005);
+        j0 = J[:, 0]; d = np.where(m < j0 - .060, np.where(m > .02, d, 0), 0); L.fill(.0010 - d, "channel", h=-.0004); L.groove(np.where(d > .0013, per(m, .0055), 9), .0005);
         for k, c, T, o, mm, f, z0, z1 in s.slot:
             v = p - c; z = v @ T; q = (s.mi[s.vi[i, 0]] == k) & (v @ o > .001) & (np.linalg.norm(v, axis=1) < .2); l = np.abs(v @ mm - f[0] * z - f[1]); e = np.minimum(z - z0, z1 - z); w = np.where(q, np.maximum(l - .0031, (l - e) * .7), 9)
             L.fill(w, "channel", h=-.0008); L.groove(np.where(w < -.0008, per(z - z0, .0062), 9), .00045); L.groove(np.abs(w - .0010), .0003, soft=1)
-        for k in range(4):
-            q = s.mi[s.vi[i, 0]] == k
-            for c, T in s.seam[k]: v = p - c; z = np.abs(v @ T); L.groove(np.where(q & (np.linalg.norm(v, axis=1) < .03), z, 9), .0005)
         return L, L.h
 
 
@@ -338,9 +352,9 @@ class Layer:
     def groove(s, d, w, soft=0):
         k = ss(w + s.AA, w - s.AA, d) * (.55 if soft else .92); s.c += (WEB * (1 if not soft else 0) + (s.c * .25 if soft else 0) - s.c) * k[:, None].astype(np.float32); s.r += (.5 - s.r) * k * .6; s.m += (.3 - s.m) * k * .6
         s.h = s.h - (w * .8 * np.exp(-(d / (w * 1.25)) ** 2)).astype(np.float32)
-    def over(s, d, o):
-        w = ss(s.AA, -s.AA, d).astype(np.float32); s.c += (o.c - s.c) * w[:, None]
-        for k in "mreh": setattr(s, k, getattr(s, k) + (getattr(o, k) - getattr(s, k)) * w)
+    def over(s, d, o, q=slice(None)):
+        w = ss(s.AA, -s.AA, d).astype(np.float32); s.c[q] += (o.c - s.c[q]) * w[:, None]
+        for k in "mreh": v = getattr(s, k).copy(); v[q] += (getattr(o, k) - v[q]) * w; setattr(s, k, v)
     def light(s, p, box, x, y, u):
         (cx, cy), a, b, rot = box; t = np.radians(rot); X, Y = x - cx, y - cy; X, Y = X * np.cos(t) + Y * np.sin(t), -X * np.sin(t) + Y * np.cos(t)
         d = np.maximum(np.abs(X) - a, np.abs(Y) - b) * u; s.fill(d - .0011, "black", .0006); s.fill(d, "lens", .0003, .0006)
