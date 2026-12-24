@@ -80,6 +80,17 @@ def tangents(P, N, UV, F):              # must match vertexTangents() in viewer_
     return unit(T), w
 
 
+def separate(P, F):
+    """Decimation can put distinct vertices on one spot, which a position weld would fuse: move those a few 1/65535 steps apart."""
+    P = P.astype(float).copy(); rng = np.random.default_rng(0)
+    for _ in range(60):
+        q = (np.ptp(P, axis=0).max()) / 65535; Q = np.rint((P - P.min(0)) / q).astype(np.int64); _, w, c = np.unique(Q, axis=0, return_inverse=True, return_counts=True); d = c[w.reshape(-1)] > 1
+        tri = Q[F]; flat = (np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]) == 0).all(1); d[F[flat].ravel()] = True
+        if not d.any(): break
+        P[d] += rng.normal(size=(d.sum(), 3)) * q * 2.5
+    return P.astype(np.float32)
+
+
 def audit(Q, F):
     """Topology of the quantised mesh, welded on exact integer positions."""
     U, w = np.unique(Q, axis=0, return_inverse=True); W = w.reshape(-1)[F]
@@ -147,12 +158,18 @@ def shrink(img, mask, k):
 
 def main(cid):
     char = next(c for c in json.loads((HERE / "characters.json").read_text()) if c["id"] == cid)
-    src = HERE.parent / "models" / char["file"]; g = GLB(src); lo = np.load(CACHE / f"{cid}.lo.npz")
+    src = HERE.parent / "models" / char["file"]; g = GLB(src); lo = dict(np.load(CACHE / f"{cid}.lo.npz")); lo["P"] = separate(lo["P"], lo["F"])
     v, F, UV, charts = unwrap(lo["P"], lo["F"], char["face"]); P = lo["P"][v].astype(float)
     vo, F = order(F); P, UV, v = P[vo], UV[vo], v[vo]
 
     # high-poly reference as a cloud of texels
-    size = min(2048, max(g.image(q).shape[0] for q in g.slot)); hi = GLB.raster(g, size); m = hi["mask"]; hp, hn = hi["pos"][m], hi["nrm"][m]
+    size = min(2048, max(g.image(q).shape[0] for q in g.slot)); hi = GLB.raster(g, size); m = hi["mask"]; hp, hn, htan, hfid = hi["pos"][m], hi["nrm"][m], hi["tan"][m], hi["fid"][m]
+    # parts painted from a shared flat swatch cover almost no texels: sample their surface instead, coloured by their UVs
+    T3, U2 = g.P[g.F].astype(float), g.UV[g.F].astype(float) * size; ar = np.linalg.norm(np.cross(T3[:, 1] - T3[:, 0], T3[:, 2] - T3[:, 0]), axis=1) / 2
+    e1, e2 = U2[:, 1] - U2[:, 0], U2[:, 2] - U2[:, 0]; ua = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) / 2; per = np.median(ar[ua > .5] / ua[ua > .5]); thin = np.nonzero((ua < .05 * ar / per) & (ar > 0))[0]
+    rng = np.random.default_rng(0); ef = np.repeat(thin, np.ceil(ar[thin] / per).astype(int)) if len(thin) else thin; b = np.sort(rng.random((len(ef), 2)), 1); b = np.c_[b[:, 0], b[:, 1] - b[:, 0], 1 - b[:, 1]][..., None]
+    mix = lambda A: (A[g.F[ef]] * b).sum(1).astype(np.float32); euv = np.clip((g.UV[g.F[ef]] * b).sum(1) * size, 0, size - 1).astype(int)
+    hp, hn, htan, hfid = np.vstack([hp, mix(g.P)]), np.vstack([hn, unit(mix(g.N))]).astype(np.float32), np.vstack([htan, mix(g.T[:, :3])]), np.r_[hfid, ef]; print("surface samples for swatch parts:", len(ef), "on", len(thin), "faces")
     tree = cKDTree(hp)
 
     # smooth normals from the source, unless they disagree with the decimated shape
@@ -198,13 +215,13 @@ def main(cid):
     def gather(x): return (x[i] * w[..., None]).sum(1)
 
     def texels(q):                       # maps come at different resolutions
-        x = g.image(q); x = x if x.shape[0] == size else np.asarray(Image.fromarray(x).resize((size, size), Image.Resampling.BOX if x.shape[0] > size else Image.Resampling.BILINEAR)); return x[m].astype(np.float32)
+        x = g.image(q); x = x if x.shape[0] == size else np.asarray(Image.fromarray(x).resize((size, size), Image.Resampling.BOX if x.shape[0] > size else Image.Resampling.BILINEAR)); return np.vstack([x[m], x[euv[:, 1], euv[:, 0]]]).astype(np.float32)
 
     def put(x): o = np.zeros((BAKE, BAKE, 3), np.float32); o[k] = x; return o
     save = lambda name, x: Image.fromarray(np.clip(np.rint(x), 0, 255).astype(np.uint8)).save(CACHE / f"{cid}.{name}.png")
     save("albedo", shrink(put(gather(texels("albedo"))), k, BAKE // ALBEDO))
     for q in ("orm", "emissive"): save(q, shrink(put(gather(texels(q))), k, BAKE // AUX))
-    ht = unit(hi["tan"][m] - hn * (hi["tan"][m] * hn).sum(1, keepdims=True)); hb = np.cross(hn, ht) * g.T[g.F[hi["fid"][m], 0], 3:4]
+    ht = unit(htan - hn * (htan * hn).sum(1, keepdims=True)); hb = np.cross(hn, ht) * g.T[g.F[hfid, 0], 3:4]
     x = texels("normal") / 127.5 - 1; on = gather(unit(ht * x[:, :1] + hb * x[:, 1:2] + hn * x[:, 2:]).astype(np.float32))
     t = unit(t - n * (t * n).sum(1, keepdims=True)); bt = np.cross(n, t) * W[fk[:, 0], None]; ts = np.stack([(on * t).sum(1), (on * bt).sum(1), np.maximum((on * n).sum(1), .05)], -1)
     x = shrink(put(unit(ts)), k, BAKE // AUX); save("normal", unit(x) * 127.5 + 127.5)
