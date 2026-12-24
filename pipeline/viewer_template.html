@@ -66,7 +66,8 @@ body.collapsed #info { left: 116px; }
 #ref-art { display: block; width: 100%; height: auto; border-radius: 6px; }
 #ref.is-large { width: min(330px, 42vw); }
 #ref.is-large #ref-zoom { cursor: zoom-out; }
-body.no-ref #ref { opacity: 0; visibility: hidden; }
+body.no-ref #ref { opacity: 0; visibility: hidden; pointer-events: none; }
+body.no-ref #ref * { pointer-events: none; }
 
 /* toolbar */
 #dock { position: fixed; bottom: var(--gap); left: calc(var(--side) + (100vw - var(--side)) / 2); transform: translateX(-50%); z-index: 22; transition: left .22s cubic-bezier(.22, 1, .36, 1); }
