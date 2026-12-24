@@ -1,5 +1,8 @@
 # Handoff prompt for Claude Code (paste this as the first message)
 
+> **Completed 2026-12-24.** All nine characters are finished and approved by the owner. This file is kept for history; see README.md.
+
+
 You are continuing a 3D-model quality overhaul. Repo: https://github.com/ravjothbrar/spider-verse-3d-models-v2 (clone it, work on a branch, push to it; I own it).
 
 ## Project

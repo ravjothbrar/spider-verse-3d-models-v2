@@ -3,6 +3,7 @@
 Nine textured 3D characters as ready-to-use GLB files, plus a 3D viewer that runs in the browser from one file.
 
 - **Models:** `models/*.glb`, about 85-90k triangles each, watertight, with albedo, normal, roughness/metal and emissive maps.
+- **PDF overview:** [docs/spider-verse-models.pdf](docs/spider-verse-models.pdf), every character next to its reference.
 - **Viewer:** `viewer/index.html`. Download it and open it, no server or internet needed. It uses lighter 12k-triangle copies, so it is about 4 MB.
 
 | Model | Triangles | Colour map | Size |
@@ -95,6 +96,7 @@ In the repository settings open **Pages**, choose **Deploy from a branch**, pick
 | Rebuild the viewer | `pipeline/build_viewer.sh` |
 | Test the viewer | `cd pipeline/threejs_test && node viewer.js` |
 | Re-render the images above | `python3 pipeline/showcase.py` |
+| Rebuild the PDF | `python3 pipeline/make_pdf.py` |
 
 Each character's edits are scripted in `pipeline/chars/<name>/`. Needs Blender 4.0 and Python 3 with numpy, scipy, Pillow, OpenCV and manifold3d.
 
