@@ -48,6 +48,11 @@ def spline(V, n=12):
     return np.vstack(o + [V[-1:]])
 
 
+def soft(x, xs, ys, sig):
+    """Piecewise-linear profile with its corners rounded off (sig in the units of x)."""
+    g = np.linspace(xs[0] - .05, xs[-1] + .05, 1500); return np.interp(x, g, gaussian_filter1d(np.interp(g, xs, ys), sig / (g[1] - g[0])))
+
+
 class Frame:
     """Yawed torso frame: centre and heading per height. lx = character's left (+X), lz = out of the chest."""
     Y = [.55, .60, .63, .69, .75, .81, .86, .90, .94, .965, .985, 1.0]
@@ -102,7 +107,16 @@ class Painter:
         s.N = s.vnorm(); s.slide(None, None, 60); s.head(U0)
         s.N = s.vnorm(); sd = s.lens(s.U)[0]; front = (s.U[:, 2] > .02) & (s.U[:, 1] > 1)                                                      # raised rim, gently domed lens
         s.U += s.N * (front * (.0010 * np.exp(-((sd + .0023) / .0036) ** 2)))[:, None]
-        s.U[:, 1] -= s.U[:, 1].min(); print("max move mm", np.abs(s.U - U0).max() * 1000); s.g.set_positions(s.U); s.g.U = s.U.astype(np.float32); s.N = unit(s.diffuse(s.vnorm(), 3) * (1 - hand)[:, None] + s.vnorm() * hand[:, None]); s.g.N = s.N[s.g.weld].astype(np.float32); s.g.tangents()
+        s.U[:, 1] -= s.U[:, 1].min(); print("max move mm", np.abs(s.U - U0).max() * 1000); s.g.set_positions(s.U); s.g.U = s.U.astype(np.float32); s.shade(hand)
+        for k, cap in enumerate((.0015, .0015, .002, .003, .003, .004, .004, .004)):                                                       # flatten folded slivers: relax them, and fair what stays folded together with its surroundings
+            q = s.g.unfold(cap=cap); s.U[s.g.weld] = s.g.P; print("folded %d -> %d" % q[:2]); s.shade(hand); f = s.g.folded()
+            if not f.any(): break
+            w = np.zeros(s.n); w[s.W[f].ravel()] = 1; w = np.minimum(s.diffuse(w, 4) * 5, 1); V = s.U.copy(); s.fair(np.where(w > .02, .004 + .003 * k, 0) * w, 1); d = s.U - V; s.U = V + d * np.minimum(1, .002 / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)); s.U[:, 1] = np.maximum(s.U[:, 1], 0); s.g.P = s.U[s.g.weld].astype(np.float32); s.shade(hand)
+        s.g.unfold(cap=.003); s.U[s.g.weld] = s.g.P; s.U[:, 1] -= s.U[:, 1].min(); s.g.set_positions(s.U); s.g.U = s.U.astype(np.float32); s.shade(hand); print("folded in the end", s.g.folded().sum())
+
+    def shade(s, hand):
+        """Vertex normals: a little smoothed on the suit, exact on the hands."""
+        n = s.vnorm(); s.N = unit(s.diffuse(n, 3) * (1 - hand)[:, None] + n * hand[:, None]); s.g.N = s.N[s.g.weld].astype(np.float32); s.g.tangents()
 
     def head(s, U0):
         """Refit the mask as one smooth, mirror-symmetric radial surface (spherical harmonics); the sculpted eye rims are left out of the fit."""
@@ -175,12 +189,16 @@ class Painter:
             f = np.radians(hd); fr = np.stack([np.sin(f), 0 * f, np.cos(f)], 1); inn = np.stack([-sg * np.cos(f), 0 * f, sg * np.sin(f)], 1); a = np.radians({1: 40, -1: 8}[sg])      # turn the stripe a little to the front so it reads from there
             q = U[c & (U[:, 1] < .03)]; toe = q[np.argmax(q @ fr[-1])]; foot = [C[-1] + [0, -.012, 0] + fr[-1] * .004, C[-1] * [1, 0, 1] + [0, .030, 0] + fr[-1] * .022, C[-1] * [1, 0, 1] + [0, .017, 0] + fr[-1] * .055, toe * [1, 0, 1] + [0, .010, 0], toe * [1, 0, 1] + [0, .008, 0] + fr[-1] * .03]
             C2 = np.vstack([C, foot]); ref = unit(inn * np.cos(a) + fr * np.sin(a)); s.leg[sg] = Limb(C2, np.vstack([ref, np.repeat(inn[-1:], 5, 0)])); s.leg[sg].fr = fr[-1]; s.leg[sg].ankle = C[-1]
+            s.seam_y = Y = np.arange(0, .56, .002); a = np.radians({1: 40, -1: 8}[sg]) * ss(.05, .26, Y)[:, None]; flat = lambda A: gaussian_filter1d(np.stack([np.interp(Y, C[::-1, 1], A[::-1, i]) for i in range(3)], 1), 16, axis=0, mode="nearest"); i_, f_ = flat(inn), flat(fr); s.seam = getattr(s, "seam", {}); s.seam[sg] = (flat(C) - .004 * f_ * ss(.07, .03, Y)[:, None], unit(i_ * np.cos(a) + f_ * np.sin(a)))      # smooth centre line and facing of the inner stripe
 
     def split(s):
         """Assign every vertex to torso(0) / arm / leg / head by growing up the armpit crease from the separated limbs."""
         d = {sg: s.arm[sg](s.U, 1)[2] for sg in (1, -1)}; x, y, z = s.U.T; lx, lz = TORSO(s.U); nx = TORSO(s.U + s.N * .001)[0] - lx; nx = s.diffuse(nx / .001, 2)
         for sg in (1, -1):
             r = np.interp(y, [.80, .84, .88, .93], [.030, .031, .036, .040]); s.part[(y >= .83) & (y < .93) & (lx * sg > np.where(lz > 0, .068, .093)) & ((nx * sg < -.1) | (lx * sg > np.where(lz > 0, .096, .106)) | ((nx * sg < .12) & (lx * sg > .087) & (lz > 0)) | ((s.N[:, 1] < -.25) & (lx * sg > .078))) & (d[sg] < r + np.where(lz > 0, .018, .006)) & (s.part == 0)] = 1 if sg > 0 else 2
+        for sg in (1, -1):                                                   # skin that faces the arm bone instead of pointing away from it is chest wall
+            A = s.arm[sg]; c = A.C[cKDTree(A.C).query(s.U)[1]]; o = (unit(s.U - c) * unit(s.diffuse(s.N, 3))).sum(1); s.part[(s.part == (1 if sg > 0 else 2)) & (y > .825) & (y < .885) & (o < .1)] = 0
+        k = (y > .82) & (y < .94); s.part[k] = np.stack([s.diffuse((s.part == i) * 1., 3) for i in range(5)], 1).argmax(1)[k]
 
     def raster(s):
         g = s.g; m = (s._raster or (lambda g, r: g.raster(r)))(g, RES); hit = np.zeros(len(g.F), bool); hit[m["fid"][m["mask"]]] = True; k = np.nonzero(~hit)[0]                # sub-texel faces get their centroid texel
@@ -227,7 +245,7 @@ class Painter:
     def webs(s):
         """Returns line mask over all texels. Region borders are themselves web lines, so nothing ends in mid-air."""
         N = len(s.p); d = np.full(N, 9.); y = s.p[:, 1]; part = s.tp; put = lambda k, *q: d.__setitem__(k, np.minimum.reduce([d[k], *q]))
-        jaw = s.jaw(s.p); hd = np.nonzero((part == 0) & (jaw > -.002) & (y > .95))[0]; F, D, G = s.lines(s.head_field, hd, np.array([12, 99])); o = jaw[hd] > 0; put(hd[o], np.where(F[o, 1] > 1, D[o, 0], 9), np.where(F[o, 1] > .5, D[o, 1], 9))
+        jaw = s.jaw(s.p); hd = np.nonzero((part == 0) & (jaw > -.002) & (y > .95))[0]; F, D, G = s.lines(s.head_field, hd, np.array([12, 99])); o = jaw[hd] > 0; put(hd[o], np.where(F[o, 1] > 1, D[o, 0], 9), np.where((F[o, 1] > .5) & ((np.round(F[o, 1]) < 8) | (s.p[hd[o], 2] > .02)), D[o, 1], 9))
         tk = np.nonzero((part == 0) & (y > .60) & (jaw < .003))[0]; vt = s.v(s.p[tk])
         rings = np.array([.60, .6515, .667, .684, .704, .728, .757, .792, .830, .866, .898, .922, .940, .957, .973, .989])
         def torso(p):
@@ -241,7 +259,7 @@ class Painter:
         for sg in (1, -1):
             k = np.nonzero(part == (1 if sg > 0 else 2))[0]; A_ = s.arm[sg]; tr = np.array([0, .022, .052, .082, .112, .140, .166, .190, .212, .232, .250, .267, .283, .298, .312, .326, .342, .36, .40])
             def arm(p): t, a, r = A_(p, -sg); S = a / 360 * 7; return np.stack([S, np.interp(t, tr, np.arange(len(tr))) + .24 * s.sag(S)], 1)
-            F, D, G = s.lines(arm, k, np.array([7, 99])); s.armc[sg] = (k, F); put(k, D[:, 0], D[:, 1])
+            F, D, G = s.lines(arm, k, np.array([7, 99])); s.armc[sg] = (k, F); put(k, np.where((np.round(F[:, 0]) == 1) & (F[:, 1] > 17), 9, D[:, 0]), D[:, 1])      # no strand through the hollow of the fist
         for sg in (1, -1):
             k = np.nonzero(part == (3 if sg > 0 else 4))[0]; A_ = s.leg[sg]; tr = np.r_[0, np.array([.306, .330, .356, .380, .402, .422, .440, .456, .472, .488, .505, .522, .540, .558, .577, .60, .7])]
             def leg(p): t, a, r = A_(p, sg); S = a / 360 * 8 + .5; return np.stack([S, np.interp(t, tr, np.arange(len(tr))) + .24 * s.sag(S)], 1)
@@ -278,52 +296,55 @@ class Painter:
 
     def reds(s):
         p = s.p; x, y, z = p.T; lx, lz = TORSO(p); part = s.tp; N = len(p); out = {}; u = abs(lx)
-        front = np.array(list(spline([(.092, .985), (.090, .955), (.079, .912), (.066, .868), (.054, .832)])) + list(spline([(.054, .832), (.068, .850), (.080, .866), (.092, .874), (.108, .860), (.124, .845), (.20, .838)])) + [(.20, .985)])
-        back = np.array(list(spline([(.092, .985), (.090, .958), (.060, .944), (.030, .930), (0, .922), (-.03, .930)])) + list(spline([(-.03, .892), (0, .886), (.030, .892), (.062, .894), (.086, .880), (.108, .862), (.124, .847), (.20, .838)])) + [(.20, .985)])
-        k = (y > .80) & (y < .99) & ((part == 0) | (part == 1) | (part == 2)); q = np.stack([u, y], 1)[k]; w = ss(-.010, .010, lz[k]); sd = np.full(N, -.05); sd[k] = sd_poly(q, front) * w + sd_poly(q, back) * (1 - w); out["shoulder"] = s.spray(sd)
+        front = np.array(list(spline([(.092, .985), (.088, .955), (.0545, .829)])) + list(spline([(.0545, .829), (.074, .858), (.092, .873)])) + [(.20, .873), (.20, .985)])
+        back = np.array(list(spline([(.092, .985), (.088, .957), (.048, .934), (0, .923), (-.03, .926)])) + list(spline([(-.03, .8925), (0, .893), (.040, .891), (.075, .880), (.108, .860)])) + [(.20, .860), (.20, .985)])
+        k = (y > .80) & (y < .99) & (part == 0); q = np.stack([u, y], 1)[k]; w = ss(-.010, .010, lz[k]); sd = np.full(N, -.05); sd[k] = sd_poly(q, front) * w + sd_poly(q, back) * (1 - w); k = (part == 1) | (part == 2); sd[k] = y[k] - .843      # sleeve: level all round the arm
+        out["shoulder"] = s.spray(sd, .3)
         E = s.emblem(); S = .00059; e = s.stamp(E, lx, y - .858, S); out["chest"] = s.spray(np.where((lz > .015) & (part == 0), e, -.05), .55); e = s.stamp(E, -lx, y - .810, S * .97); out["back"] = s.spray(np.where((lz < -.01) & (part == 0), e, -.05), .55)
         # inner arm stripes flow into the red hands
         st = np.full(N, -.05); hand = np.full(N, -.05)
         for sg in (1, -1):
-            k = np.nonzero((part == (1 if sg > 0 else 2)))[0]; t, a, r = s.arm[sg](p[k], -sg); hw = np.interp(t, [0, .03, .10, .16, .24, .30, .325, .345], [44, 43, 37, 33, 32, 36, 52, 80]) + 40 * ss(.846, .862, y[k]); st[k] = np.radians(hw - abs(a)) * np.maximum(r, .008)
+            k = np.nonzero((part == (1 if sg > 0 else 2)))[0]; t, a, r = s.arm[sg](p[k], -sg); hw = soft(t, [0, .03, .10, .16, .24, .30, .325, .345], [44, 43, 37, 33, 32, 36, 52, 80], .010); st[k] = np.radians(hw - abs(a)) * np.maximum(r, .008)
             hy = {1: .548, -1: .552}[sg] + .010 * np.cos(np.radians(a)); hand[k] = hy - y[k]
         for sg in (1, -1):
-            k = np.nonzero((part == (3 if sg > 0 else 4)))[0]; t, a, r = s.leg[sg](p[k], sg); hw = np.interp(t, [0, .004, .02, .06, .18, .23, .32, .42, .47], [-6, 0, 14, 30, 31, 31, 29, 30, 34]); lim = np.radians(hw - abs(a)) * np.maximum(r, .008); q = p[k] - s.leg[sg].ankle; f = q @ s.leg[sg].fr; inn = q @ np.cross(s.leg[sg].fr, [0, sg, 0]); w = ss(.045, .068, y[k])
-            low = np.where(inn > 0, np.interp(y[k], [.0, .012, .03, .06], [.020, .017, .0095, .0075]) - abs(f + .002 - .004 * ss(.05, .02, y[k])), -.02); st[k] = lim * w + low * (1 - w)
-        out["stripe"] = s.spray(st, .7); out["hand"] = s.spray(hand, .9)
+            k = np.nonzero((part == (3 if sg > 0 else 4)))[0]; c, ref = s.seam[sg]; Y = y[k]; at = lambda A: np.stack([np.interp(Y, s.seam_y, A[:, i]) for i in (0, 2)], 1); q = p[k][:, [0, 2]] - at(c); m = unit(at(ref)); f = q[:, 0] * m[:, 1] - q[:, 1] * m[:, 0]
+            w = soft(Y, [.0, .0125, .030, .055, .10, .20, .32, .42, .455, .49, .525, .54], [.022, .0185, .0125, .0100, .0100, .0118, .0145, .0165, .0160, .0100, 0, -.004], .006); st[k] = np.where((q * m).sum(1) > 0, w - abs(f), -.02)      # constant-width band seen from the inner side
+        out["stripe"] = s.spray(st, .3); out["hand"] = s.spray(hand, .4)
         so = np.full(N, -.05)
         for sg in (1, -1): k = np.nonzero((part == (3 if sg > 0 else 4)) & (y < .05))[0]; so[k] = .0125 - y[k]
-        out["sole"] = s.spray(so, 1.); s.sd = dict(stripe=st, hand=hand, sole=so); return out
+        out["sole"] = s.spray(so, .4); s.sd = dict(stripe=st, hand=hand, sole=so); return out
 
     # ---- fabric ------------------------------------------------------------------------------------------------
     def knit(s):
         """Fine chevron knit (0..1 thread height) following torso, limbs and head; fades where it would alias."""
-        N = len(s.p); K = np.zeros(N); part = s.tp; rows = .0030
+        N = len(s.p); K = np.zeros((N, 2)); part = s.tp; rows = .0030
         def pat(f, k, wrap):
             p, n = s.p[k], s.nr[k]; t1 = unit(np.cross(n, np.where(abs(n[:, :1]) > .8, [[0, 1., 0]], [[1., 0, 0]]))); t2 = np.cross(n, t1); F = f(p); g = []
             for t in (t1, t2): D = f(p + t * 1e-4) - F; D[:, 0] -= wrap * np.round(D[:, 0] / wrap); g.append(D / 1e-4)
-            G = np.sqrt(g[0] ** 2 + g[1] ** 2); a = F[:, 0]; m = abs(a - np.floor(a) - .5) * 2; h = F[:, 1] + m * .55; th = ss(.95, .35, abs(h - np.floor(h) - .5) * 2) * ss(.02, .25, m) * ss(1., .85, m); return th * ss(620, 430, G[:, 0]) * ss(620, 430, G[:, 1]) * ss(60, 160, G[:, 0]) * ss(60, 160, G[:, 1])
+            G = np.sqrt(g[0] ** 2 + g[1] ** 2); a = F[:, 0]; m = abs(a - np.floor(a) - .5) * 2; h = F[:, 1] + m * .55; th = ss(.95, .35, abs(h - np.floor(h) - .5) * 2) * ss(.02, .25, m) * ss(1., .85, m); return np.stack([th, np.ones(len(k))], 1) * (ss(620, 430, G[:, 0]) * ss(620, 430, G[:, 1]) * ss(60, 160, G[:, 0]) * ss(60, 160, G[:, 1]))[:, None]
         def tor(p): lx, lz = TORSO(p); return np.stack([np.arctan2(lx, lz) / (2 * np.pi) * 128, p[:, 1] / rows], 1)
         k = np.nonzero(((part == 0) & (s.p[:, 1] < .985)) | ((part > 2) & (s.p[:, 1] > .5)))[0]; K[k] = pat(tor, k, 128)
         k = np.nonzero((part == 0) & (s.p[:, 1] >= .985))[0]; K[k] = pat(lambda p: np.stack([np.arctan2(p[:, 0] - X0, p[:, 2] - .04) / (2 * np.pi) * 112, p[:, 1] / rows], 1), k, 112)
         for sg in (1, -1):
-            for L, i, fr, n in ((s.arm[sg], 1 if sg > 0 else 2, -sg, 48), (s.leg[sg], 3 if sg > 0 else 4, sg, 72)): k = np.nonzero(part == i)[0]; w = ss(.505, .530, s.p[k, 1]) * (i > 2); q = w < 1; K[k] = K[k] * w; k, w = k[q], w[q]; K[k] += (1 - w) * pat(lambda p: (lambda t, a, r: np.stack([a / 360 * n, t / rows], 1))(*L(p, fr)), k, n)
-        return K
+            for L, i, fr, n in ((s.arm[sg], 1 if sg > 0 else 2, -sg, 48), (s.leg[sg], 3 if sg > 0 else 4, sg, 72)): k = np.nonzero(part == i)[0]; w = ss(.505, .530, s.p[k, 1:2]) * (i > 2); q = w[:, 0] < 1; K[k] = K[k] * w; k, w = k[q], w[q]; K[k] += (1 - w) * pat(lambda p: (lambda t, a, r: np.stack([a / 360 * n, t / rows], 1))(*L(p, fr)), k, n)
+        for f in (lambda p: np.stack([TORSO(p)[1] / .0049, p[:, 1] / rows], 1), lambda p: np.stack([TORSO(p)[1] / .0049, TORSO(p)[0] / rows], 1)): q = np.nonzero((part < 3) & (s.p[:, 1] > .80) & (s.p[:, 1] < .985) & (K[:, 1] < .98))[0]; K[q] += (1 - K[q, 1:]) * pat(f, q, 1e6)      # shoulder sides and tops
+        return K[:, 0] + .45 * (1 - K[:, 1]), K[:, 0]                       # tone (neutral where the pattern fades) and relief
 
     # ---- compose -----------------------------------------------------------------------------------------------
     def paint(s):
         s.limbs(); s.split(); s.harmonic(); s.raster(); p = s.p; x, y, z = p.T; N = len(p); s.armc, s.legc = {}, {}
         I = np.stack([s.tex(s.diffuse((s.part == i) * 1., 2)) for i in range(5)], 1); s.tp = I.argmax(1)
+        for sg, xc in ((1, [.0955, .097, .1006, .107, .113]), (-1, [.075, .0735, .0737, .074, .076])): s.tp[(s.tp == (1 if sg > 0 else 2)) & (y > .83) & (y < .878) & (x * sg < np.interp(y, [.84, .848, .858, .867, .875], xc)) & (s.nr[:, 2] < .35) & (s.nr[:, 0] * sg > -.25)] = 0      # back wall inboard of the armpit crease
         s.n5, s.n2, s.n1 = noise(p, .006, 1), noise(p, .0017, 2), noise(p, .00075, 3)
         P, q = s.U[s.W], s.g.UV[s.g.F].astype(float) * RES; E1, E2, a, b = P[:, 1] - P[:, 0], P[:, 2] - P[:, 0], q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]; D = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]; D = np.where(abs(D) < 1e-6, 1e-6, D)[:, None]
         fp = np.linalg.norm(np.stack([(E1 * b[:, 1:] - E2 * a[:, 1:]) / D, (E2 * a[:, :1] - E1 * b[:, :1]) / D], 1), axis=(1, 2)); s.aa = np.clip(.5 * fp[s.fid], .00018, .0008)          # half a texel in metres: edges soften instead of combing where the atlas is coarse
         d = s.webs(); wl = ss(.00054 + s.aa, .00054 - s.aa, d); R = s.reds(); sd, arc = s.lens(p); fr = (z > .02) & (y > 1.0); sd = np.where(fr, sd, -1); rimw = .0044
         rim = ss(-rimw - s.aa, -rimw + s.aa, sd); lens = ss(-s.aa, s.aa, sd); wl = wl * (1 - rim); 
-        red = np.maximum.reduce(list(R.values())); graf = np.maximum(R["chest"], R["back"]); K = s.knit() * (1 - rim)
+        red = np.maximum.reduce(list(R.values())); graf = np.maximum(R["chest"], R["back"]); K, Kh = (v * (1 - rim) for v in s.knit())
         al = np.tile(SUIT, (N, 1)); mix = lambda A, m, c: A + (np.asarray(c, float) - A) * (m[:, None] if np.ndim(A) > 1 else m)
         al = mix(al, K * .75, KNIT); al = mix(al, wl, WEB); al = mix(al, red, RED); al = al * (1 - .07 * red * (1 - K) )[:, None]
         hw = wl * ss(-.0005, .009, s.sd["hand"]); al = mix(al, hw * .9, INK); cr = s.crease() * R["hand"]; al = mix(al, cr * .85, INK)
-        ro = np.full(N, .50) - .06 * K; ro = mix(ro, wl, .40); ro = mix(ro, red, .46); h = K * .000045 * (1 - .4 * red) + wl * .00010 * (1 - red) - hw * .00012
+        ro = np.full(N, .50) - .06 * K; ro = mix(ro, wl, .40); ro = mix(ro, red, .46); h = Kh * .000045 * (1 - .4 * red) + wl * .00010 * (1 - red) - hw * .00012
         al = mix(al, rim, RED); ro = mix(ro, rim, .34)
         c = [(0, 246, 240, 240), (.014, 250, 246, 238), (.026, 226, 246, 238), (.036, 222, 236, 250), (.047, 240, 228, 250), (.058, 252, 240, 244), (.075, 236, 244, 252)]; c = np.array(c, float); q = arc + .10 * (y - 1.05); L = np.stack([np.interp(q, c[:, 0], gaussian_filter1d(c[:, k], .01)) for k in (1, 2, 3)], 1); L = 238 + (L - 238) * 1.15 - 4
         al = mix(al, lens, L); ro = mix(ro, lens, .16); h += .0004 * ss(-rimw - .0006, -rimw + .0006, sd) - .00048 * ss(-.0008, .0008, sd); em = lens[:, None] * L * .10; s.masks = dict(R=R, wl=wl, K=K); s.put(al, ro, h, em)
