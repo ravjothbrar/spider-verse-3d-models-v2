@@ -7,6 +7,7 @@
     g.set_image("albedo", arr); g.set_positions(P)   # P = welded (see g.weld) or raw; recomputes normals + tangents
     g.save(path)
 CLI: glbio.py fix-tangents file.glb ...    repair zero-length tangents
+     glbio.py unfold file.glb ...          flatten folded sliver triangles (black specks)
 """
 import io, json, struct, sys
 from pathlib import Path
@@ -82,6 +83,30 @@ class GLB:
                 a, b = self.F[:, k], self.F[:, (k + q) % 3]; s = bad[a] & ~bad[b]; np.add.at(good, a[s], self.T[b[s], :3].astype(float))
         self._finish(good, bad); return int(bad.sum())
 
+    def folded(self):
+        """Faces whose winding opposes their own vertex normals (folded slivers: render as black specks, pinholes if back faces are culled)."""
+        t = self.P[self.F].astype(float); n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); return (n * self.N[self.F].mean(1)).sum(1) < 0
+
+    def unfold(self, it=240, cap=.0015):
+        """Relax only the vertices of folded faces towards their neighbours until each face agrees with its (unchanged) normals. Topology, UVs and
+        normals stay; moves are capped (metres); a vertex is put back if moving it did not reduce the folds around it."""
+        from scipy.sparse import coo_matrix, diags
+        W = self.weld[self.F]; n = len(self.U); P0 = np.zeros((n, 3)); P0[self.weld] = self.P; P = P0.copy(); R = unit(self.N[self.F].astype(float).mean(1))
+        E = np.vstack([W[:, [0, 1]], W[:, [1, 2]], W[:, [2, 0]]]); E = np.vstack([E, E[:, ::-1]]); A = (coo_matrix((np.ones(len(E)), E.T), (n, n)).tocsr() > 0).astype(float); L = diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
+        def cos(P): t = P[W]; f = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); return (unit(f) * R).sum(1), np.linalg.norm(f, axis=1) / 2
+        def count(x): return np.bincount(W.ravel(), np.repeat(x, 3), n)
+        c0, a0 = cos(P); best, bn = P.copy(), (c0 < 0).sum()
+        for k in range(it):
+            c, _ = cos(P); bad = c < .08
+            if not (c < 0).any(): break
+            v = np.unique(W[bad]); d = P[v] + .5 * ((L[v] @ P) - P[v]) - P0[v]; l = np.linalg.norm(d, axis=1, keepdims=True); P[v] = P0[v] + d * np.minimum(1, cap / np.maximum(l, 1e-12))
+        for _ in range(6):                                                       # undo moves that made matters worse
+            c, ar = cos(P); w = count((c < 0) * (ar + 1e-9)) > count((c0 < 0) * (a0 + 1e-9)) + 1e-12
+            if not w.any(): break
+            P[w] = P0[w]
+        before = int((c0 < 0).sum()); self.P = P[self.weld].astype(np.float32); c, ar = cos(P)
+        return before, int(self.folded().sum()), float(np.linalg.norm(P - P0, axis=1).max() * 1000), int((np.abs(P - P0).sum(1) > 0).sum()), a0[c0 < 0].sum() * 1e6, ar[c < 0].sum() * 1e6
+
     def raster(self, size=None):
         """Per-texel object-space pos/normal/tangent/face id via barycentric rasterisation (numpy; ~10 s at 2K)."""
         s = size or self.image("albedo").shape[0]
@@ -120,3 +145,6 @@ class GLB:
 if __name__ == "__main__" and sys.argv[1:2] == ["fix-tangents"]:
     for p in sys.argv[2:]:
         g = GLB(p); print(p, "fixed", g.fix_tangents()); g.save(p)
+if __name__ == "__main__" and sys.argv[1:2] == ["unfold"]:
+    for p in sys.argv[2:]:
+        g = GLB(p); print(p, "folded %d -> %d, max move %.2f mm, %d vertices, area %.1f -> %.1f mm2" % g.unfold()); g.save(p)

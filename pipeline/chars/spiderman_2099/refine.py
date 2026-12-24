@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt, map_coordinates
+from scipy.interpolate import PchipInterpolator
 from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[3]; sys.path.insert(0, str(ROOT/"pipelin
 from glbio import GLB
 
 # ---------------------------------------------------------------- outlines (mm)
+import numpy as np
 """Marking outlines traced from the sculpted relief: orthographic views (azimuth, elevation) -> polygons in mm (u right, v up)."""
 def mir(c, half, both=True):                      # mirror a half outline [(d,v)..] about u=c
     return [(c + d, v) for d, v in half] + ([(c - d, v) for d, v in half[::-1]] if both else [])
@@ -40,7 +42,6 @@ BODY = [(20,884),(28,873.5),(37,869),(60,851.5),(77.5,837.5),(60,819.5),(32.5,79
 BODY_H = [[(8.8,862.8),(4,864),(-10,855.5),(-27.3,841),(-15,827.5),(9,801.3),(12.5,800.3),(14,805),(13.5,822),(10,830),(6.7,840),(8,851)],
           [(33,861.5),(38,862.8),(50,853),(68.8,838),(50,818),(31.5,800.3),(28,800.8),(27.5,812),(29,823),(33.5,832),(35.5,841),(34.3,851)],
           [(20,791.5),(14.8,785.5),(10,775.3),(19.6,767),(30.7,775.5),(26,786)]]
-SPINE = [(19.8,788),(18.2,778),(17.8,768),(21.4,768),(21.2,778)]
 LEG_IL = [(-7,780),(-3.2,770.5),(-3,767),(-12.3,757),(-11.3,741),(-10,727),(-6.8,717),(-5.5,700),(-4.7,680),(-3,660),(-1.6,637),(-1.4,626),(-7,630.5),(-9.3,637),(-10,655),(-11,680),(-14,705),(-16,728),(-20,745),(-22.5,762)]
 LEG_OL = [(-42.5,771),(-26.5,761.5),(-27,755.5),(-25,741),(-22,728),(-20.3,716),(-17.5,690),(-15.3,670),(-13,652),(-10,639),(-10.5,636.5),(-19.5,643),(-20,651),(-21.5,668),(-24,690),(-28,714),(-30,732),(-36,752)]
 LEG_IR = [(46,778),(42.5,769.5),(52,755),(50,742),(44,725),(41,702),(38,679),(35.5,655),(33.5,636),(32.6,625),(40,632),(40.6,645),(42.5,665),(45.5,688),(49,712),(52,729),(58,747),(60.2,757.5),(54,768)]
@@ -69,8 +70,11 @@ YOKE = {(27,0): ([YO_L, YO_R], []), (207,0): ([YO_B, YO_B2], []),
  (90,0): ([[(400,HI),(11.5,HI),(11.5,851),(8,846),(-10,833),(-35,812),(-60,790),(-50,785),(-30,802),(0,828),(20,838.5),(34,843.2),(43,843),(49,848),(60,847.3),(75,844),(90,838.5),(101,831.5),(115,818),(128,804),(140,787.5),(400,786)]], []),
  (130,0): ([[(400,HI),(LO,HI),(LO,790),(-90,816),(-75,831),(-62,839.5),(-54,843),(-51,847.8),(-41,845),(-28,836),(-15,824),(1,807.5),(8,792),(18.7,764),(30,784),(40,801),(50,813.5),(58,824),(67,828),(73,825.5),(78,817),(400,817)]], []),
  }
-TRAP_R = [(-135,60),(-38,60),(-38,42),(-15,46),(-15,5),(-38,-4),(-46,-18),(-51,-34),(-66,-31),(-90,-14),(-135,-8)]      # plan view (27, 89)
-TRAP_L = [(40,650),(40,598),(46,583),(48.5,576),(54,591),(57.5,576),(100,576),(130,590),(130,650)]      # view (60, 45): the blue channel ends in one point, below the ledge
+TRAP_R = [(-135,60),(-38,60),(-38,42),(-15,46),(-15,5),(-38,-4),(-49,-18),(-58,-26),(-70,-26),(-90,-14),(-135,-8)]      # plan view (27, 89)
+TRAP_L = [(40,650),(40,598),(46,583),(48,574),(54,592),(53.6,584),(54.2,574),(55.4,566),(100,566),(130,590),(130,650)]      # view (60, 45): the blue channel ends in one point, below the ledge
+TRAP_R2 = [(-95,640),(-4,640),(3,609),(12,598.5),(17,588),(20.5,574),(-95,574)]      # view (-40, 45): the same point on the other side
+TRAP_B = [[(-60,80),(-39,80),(-34,63),(-29,80),(-24,80),(-15,40),(-60,40)],[(38,80),(44.5,80),(49,63),(53.5,80),(75,80),(75,40),(38,40)]]      # plan view: back channels end in a point behind the collar
+CROWN = (np.arange(0, 181, 5), [41.28, 41.14, 41.23, 41.54, 42.1, 42.75, 43.67, 44.84, 46.11, 46.97, 47.57, 48.07, 48.18, 47.66, 46.26, 44.91, 44.02, 43.44, 43.22, 43.31, 43.67, 44.37, 45.35, 46.64, 48.0, 48.81, 48.93, 48.51, 47.91, 47.11, 46.16, 45.09, 43.84, 42.83, 42.15, 41.72, 41.53])      # skull outline seen from the front: radius per angle about (6.5, 1010)
 COLLAR = {(207,30): ([[(-57,785.5),(-45,783.5),(-30,782),(-15,781.5),(5,782),(20,784.5),(31,787.5),(31,HI),(-60,HI)]], []),
  (-90,20): ([[(-64,881),(-50,871),(-30,861.5),(-12,852),(3,843),(20,833),(22,832),(60,832),(60,HI),(-64,HI)]], []),
  (150,20): ([[(-37,820),(-30,828),(-20,839),(0,849),(20,856.5),(40,866),(50.5,873.5),(50.5,HI),(LO,HI),(LO,820)]], []),
@@ -81,7 +85,7 @@ NECK = {(-40,45): ([[(11,612),(8,619),(0,630.5),(-20,647),(-38,662),(-44.5,680),
  (207,30): ([[(-51.5,799.5),(-35,797),(-15,796.5),(5,797.5),(25,799.5),(25,HI),(-51.5,HI)]], []),
  (-90,20): ([[(-57,894),(-40,884),(-25,877),(-8,869),(5,859),(17,847.5),(21.5,836),(22,832),(60,832),(60,HI),(-57,HI)]], []),
  (150,20): ([[(-34,820.5),(-31,838),(-29,846),(-22,855.5),(-12,862.5),(10,870.5),(28,877),(42,885.5),(42,HI),(LO,HI),(LO,820)]], [])}
-CHEST = ([BARS_L, BARS_R, BODY, LEG_IL, LEG_OL, LEG_IR, LEG_OR, M, SPINE], BODY_H)
+CHEST = ([BARS_L, BARS_R, BODY, LEG_IL, LEG_OL, LEG_IR, LEG_OR, M], BODY_H)
 RIBS_L = [[(-5,751),(-2.2,757.5),(12,763),(36,771.5),(36,765.5),(15,757.5)],[(-9.8,740.7),(-6,747),(10,752.5),(35,761.5),(33,755),(10,746.5)],[(-15,730),(-11,736.5),(8,742),(32,750.5),(30.5,744.5),(8,735.5)]]
 RIBS_R = [[(22.3,759.6),(20,765.5),(1,772),(-19,779),(-19,772.5),(3,764.8)],[(26,749),(22,755.8),(5,761),(-19,769.5),(-19,763),(3,754.8)],[(30,737.8),(27,744.2),(8,750.5),(-17,759.5),(-17,753),(5,745)]]
 RIBS = {(-63,0): (RIBS_R, []), (117,0): (RIBS_L, [])}
@@ -159,7 +163,7 @@ def sdf_views(P, N, spec, pw=3, lo=.12):
 def chest_spec():
     A, H = S.CHEST; return {(27, 0): (A, H)}
 def chest_sdf(P, N, bars=True):
-    u, v, w = frame(27); x, y = P@u, P@v; d = sdf_set(x, y, S.CHEST); sp = sdf_poly(x, y, S.SPINE); d = np.minimum(d, sp)
+    u, v, w = frame(27); x, y = P@u, P@v; d = sdf_set(x, y, S.CHEST)
     if bars: d = np.minimum(d, np.minimum(sdf_poly(x, y, S.YO_L), sdf_poly(x, y, S.YO_R)))
     return np.where(N@w > .05, d, 50.)
 smooth = lambda a, b, x: (lambda t: t*t*(3-2*t))(np.clip((x-a)/(b-a), 0, 1))
@@ -292,6 +296,17 @@ def flat_M(m):
         co = np.linalg.lstsq(X(use), z[use], rcond=None)[0]; r = np.full(m.n, 9.); r[gr] = z[gr]-X(gr)@co; use = gr & (r < .3) & (r > -1.5)
     i = f & (d < .5); k = smooth(.5, -1.2, d[i]); m.P[i] += ((X(i)@co-z[i])*k)[:, None]*w; W = f*smooth(3, 0, d)
     m.taubin(W, 15); print("M base", use.sum(), r[use].std().round(2))
+def crown(P, inv=False):
+    """Round the skull cap: outline pulled from a flat-topped shape onto an ellipse (seen from the front)."""
+    P = P.copy(); q = np.nonzero((P[:, 1] > 1010) & (np.abs(P[:, 0]-6.5) < 60))[0]; dx, dy = P[q, 0]-6.5, P[q, 1]-1010; th = np.degrees(np.arctan2(dy, dx))
+    th = np.clip(th, 0, 180); k = PchipInterpolator(*S.CROWN)(th); a = np.where(th < 90, S.CROWN[1][0], S.CROWN[1][-1]); T = np.radians(th); e = 1/np.sqrt((np.cos(T)/a)**2+(np.sin(T)/44.)**2)
+    f = 1+.6*(e/k-1)*smooth(0, 14, dy*(1 if not inv else 1.04)); f = 1/f if inv else f; P[q, 0] = 6.5+dx*f; P[q, 1] = 1010+dy*f
+    return P
+def blade_corner(m):
+    """Lower heel of the big left blade: the inner chamfer ring joins the outer edge, so no slanted facets face the viewer."""
+    a, b, c = frame(90); x, y = m.P@a, m.P[:, 1]; s = np.nonzero((x > 276) & (x < 296) & (y > 643) & (y < 677))[0]; Q = np.c_[x[s], y[s]]; h = np.array([(296.5,678.5),(293,671),(289.5,663.5),(285.8,656.5),(281.8,650.3),(277.5,646.2)])
+    ln = np.concatenate([np.linspace(p, q, 40) for p, q in zip(h, h[1:])]); d, i = cKDTree(ln).query(Q); k = d < 6.5
+    ct = ln.mean(0)-[14., -9.]; tgt = ln[i[k]]; tgt = tgt-.25*unit(tgt-ct); dv = (tgt-Q[k])*smooth(6.5, 5.5, d[k])[:, None]; m.P[s[k]] += dv[:, :1]*a+dv[:, 1:]*b
 def refine_geometry(U, F):
     m = Mesh(U, F); P0 = m.P.copy(); n = m.normals(); P = m.P
     bu, _, bw = frame(27); tu, tw = P@bu-14, P@bw; X, Y, Z = P.T
@@ -340,6 +355,12 @@ def refine_geometry(U, F):
     slide_back(m, P0, zone < 10.5); mz = smooth(36, 28, np.hypot(P0@bu-19.5, (P0[:, 1]-742)))*(P0@bw > 0); m.heat(mz, 14, .5, None, True); m.taubin(mz, 6)
     m.heat((zone < 9)*.7, 3, .5, None, True); unfold(m, zone < 9, 60, .45)
     nick = np.hypot(P0[:, 0]+177, P0[:, 1]-518) < 8; nick &= P0[:, 2] > P0[nick, 2].max()-14; m.heat(nick*1., 12)
+    # upper-arm fold: soften the hard crease
+    a, b, c = frame(90); n1 = m.normals(); dl = np.full(m.n, 99.); x, y = m.P@a, m.P[:, 1]
+    for (x0, y0), (x1, y1) in (((138,795),(153,764)),((153,764),(159,784))):
+        ex, ey = x1-x0, y1-y0; t = np.clip(((x-x0)*ex+(y-y0)*ey)/(ex*ex+ey*ey), 0, 1); dl = np.minimum(dl, np.hypot(x-x0-t*ex, y-y0-t*ey))
+    wc = smooth(13, 4, dl)*(m.P[:, 0] > 60)*(n1@c > .1); m.heat(wc, 80); m.taubin(wc, 10)
+    blade_corner(m); m.P = crown(m.P)
     print("move max/mean", np.linalg.norm(m.P-P0, axis=1).max().round(2), np.linalg.norm(m.P-P0, axis=1).mean().round(3))
     Q = (m.P/1000).astype(np.float32)
     for _ in range(5):                                     # never let two vertices land on the same spot
@@ -358,6 +379,14 @@ def ledge_normals(P, N):
         near = P[q & (d < 3)]; dd, _ = cKDTree(near).query(P); I = np.nonzero(dd < 16)[0]; J = np.nonzero((dd < 32) & (N@c > .15))[0]; D = ((P[I][:, None]-P[J][None])**2).sum(2); w = np.exp(-D/(2*7.**2))*smooth(1.5, 7, d[J])[None]+1e-12
         S_ = unit(w@N[J]); k = smooth(16, 8, dd[I])[:, None]; N[I] = unit(N[I]*(1-k)+S_*k)
     return N
+def blade_normals(P, F, fn, N):
+    """Left blades: each broad side shades as one flat plate, the turn happens only on the hairline rim."""
+    x, y = P@frame(90)[0], P[:, 1]; far = (x > 200) & (P[:, 2] < -186)
+    for s in (far & (y > 630), far & (y <= 630) & (y > 575)):
+        c = P[s].mean(0); pn = np.linalg.svd(P[s]-c, full_matrices=False)[2][2]; pn = pn*np.sign(pn@frame(90)[2]); f = s[F].all(1); k = fn[f]@pn; a = np.zeros(len(P))
+        for j in range(3): np.add.at(a, F[f, j], k)
+        w = smooth(200, 212, x[s])[:, None]; N[s] = unit(N[s]*(1-w)+np.where(a[s] >= 0, 1., -1.)[:, None]*pn*w)
+    return N
 def smooth_normals(g):
     """Area-weighted vertex normals (hairline slivers along stitched seams get no say), relaxed over the cloth areas."""
     F = g.weld[g.F]; P = g.U*1000; t = P[F]; fn = np.cross(t[:,1]-t[:,0], t[:,2]-t[:,0]); n = np.zeros(P.shape)
@@ -366,7 +395,7 @@ def smooth_normals(g):
     leg = smooth(88, 100, Y)*((Y < 600) & (np.abs(X) < 150) & ~((X < -88) & (Y > 425))); tor = ((Y >= 600) & (Y < 884) & (u20 > -205) & (u90 < 182))*1.; head = smooth(925, 940, Y)*(np.hypot(X-10, Z-25) < 75)
     strap = np.minimum(np.where(X < 0, sdf_views(P, m.normals(), S.STRAP_R), 50), np.where(X > 0, sdf_views(P, m.normals(), S.STRAP_L), 50)); W = np.maximum.reduce([leg, tor, head])*smooth(1, 3, strap); q = n.copy(); w = a+.05*np.median(a)
     for it in range(7): q = A@q*.5+q*.5
-    q = unit(n)*(1-W[:, None])+unit(q)*W[:, None]; ok = np.linalg.norm(q, axis=1) > .1; ang = m.normals(); q[~ok] = ang[~ok]; q = ledge_normals(P, unit(q)); g.N = q[g.weld].astype(np.float32); g.tangents()
+    q = unit(n)*(1-W[:, None])+unit(q)*W[:, None]; ok = np.linalg.norm(q, axis=1) > .1; ang = m.normals(); q[~ok] = ang[~ok]; q = blade_normals(P, F, fn, ledge_normals(P, unit(q))); g.N = q[g.weld].astype(np.float32); g.tangents()
 
 # ---------------------------------------------------------------- maps
 C = lambda h: np.array([int(h[i:i+2], 16) for i in (1, 3, 5)], np.float32)
@@ -453,14 +482,14 @@ def paint_strip(g, s, fid2, bc2, mk, S5v, sn, va, planes, img):
     V = lambda spec: (lambda p, q: sdf_views(p, q, spec))
     # --- which texels are arms (so nothing is projected through onto the flank)
     d = {}
-    d["head"] = on((Y > 909) & (np.hypot(X-10, Z-25) < 70), V(S.HEAD))
+    d["head"] = on((Y > 909) & (np.hypot(X-10, Z-25) < 70), lambda p, q: sdf_views(crown(p, True), q, S.HEAD))
     front = (tw > -5) & (np.abs(tu) < 122) & (Y > 615) & (Y < 900)
     d["chest"] = on(front, lambda p, q: chest_sdf(p, q, False))
     ck = on((np.abs(tu) < 118) & (Y > 722) & (Y < 790) & (np.abs(X) < 113), V(S.RIBS)); rib = ck
     # lower arms never carry rib stripes
     rib[(np.abs((P@fu)-14) > 112)] = 50; d["rib"] = rib
     yo = on((Y > 755) & (Y < 960) & (X > -225) & (Z > -185) & ~((Y < 850) & (Z < -120)), V(S.YOKE)); nk = on(Y > 880, V(S.NECK)); nk[Y > 945] = -50
-    pu, pv, _ = frame(27, 89); px, py = P@pu, P@pv; off = (Y > 866) & (Y < 935) & (px < -46) & (py < 34) & (py > -40)    # right trapezius: the left-hand neck views must not reach it
+    pu, pv, _ = frame(27, 89); px, py = P@pu, P@pv; off = (Y > 866) & (Y < 935) & (px < -46) & (py < 34) & (py > -40); a, b, c = frame(-40, 45); near = np.nonzero((Y > 866) & (Y < 912) & (px < 5) & (px > -100) & (py > -62) & (py < 40))[0]; off[near] |= (sdf_poly(P[near]@a, P[near]@b, S.TRAP_R2) < 0) & (P[near]@b < 612)    # right trapezius: the left-hand neck views must not reach it
     cl = on(Y > 885, V(S.COLLAR)); cl[off] = 50; nk[off] = 50; bu, bw = P@frame(207)[0], P@frame(207)[2]
     y1 = on((Y > 755) & (tw > 0) & (np.abs(tu) < 125), lambda p, q: np.minimum(sdf_poly(p@fu, p[:, 1], S.YO_L), sdf_poly(p@fu, p[:, 1], S.YO_R)))
     y2 = on((Y > 755) & (bw > 0) & (np.abs(bu+8) < 125), lambda p, q: np.minimum(sdf_poly(p@frame(207)[0], p[:, 1], S.YO_B), sdf_poly(p@frame(207)[0], p[:, 1], S.YO_B2)))
@@ -469,8 +498,9 @@ def paint_strip(g, s, fid2, bc2, mk, S5v, sn, va, planes, img):
     # seen from above: plain red trapezius on both sides; the blue channels end in a point
     q = np.nonzero((Y > 866) & (Y < 935) & ((N[:, 1] > .12) | (Y > 884) | (px > 38)) & (np.abs(tu) < 150) & ((cl > 0) | (px > 56)))[0]
     if len(q):
+        a, b, c = frame(-40, 45); u_, v_ = P[q]@a, P[q]@b; r2 = np.where((px[q] < 5) & (py[q] > -62) & (py[q] < 40) & (N[q]@c > -.2), sdf_poly(u_, v_, S.TRAP_R2), 50); tb = np.minimum(*[sdf_poly(px[q], py[q], z) for z in S.TRAP_B])
         a, b, c = frame(60, 45); x, y = px[q], py[q]; left = (x > 38) & (y > -20) & (y < 62)
-        t = np.where(x < 0, sdf_poly(x, y, S.TRAP_R), np.where(left, sdf_poly(P[q]@a, P[q]@b, S.TRAP_L), 50)); d["yoke"][q] = np.minimum(d["yoke"][q], t)
+        t = np.where(x < 0, sdf_poly(x, y, S.TRAP_R), np.where(left, sdf_poly(P[q]@a, P[q]@b, S.TRAP_L), 50)); d["yoke"][q] = np.minimum.reduce([d["yoke"][q], t, r2, tb])
     d["back"] = np.maximum(on((bw > 0) & (np.abs(bu+8) < 108) & (Y > 620) & (Y < 960), lambda p, q: np.where(q@frame(207)[2] > .1, sdf_set(p@frame(207)[0], p[:, 1], S.BACK), 50)), -nk)
     u20, u90 = P@frame(-20)[0], P@frame(90)[0]
     aR = (X < -115) & (Y > 560) & (Y < 700); aL = (X > 60) & (Y > 510) & (Y < 700) & (u90 > 60)
@@ -478,7 +508,7 @@ def paint_strip(g, s, fid2, bc2, mk, S5v, sn, va, planes, img):
     d["strap"] = np.minimum(dR, dL); d["blade"] = blade_sdf(P)
     hR = (X < -88) & (Y > 440) & (Y < 575) & (Z > 40); d["handR"] = np.minimum(on(hR, V(S.HAND_R)), on(hR & (Y > 552), V(S.THUMB_R)))
     ax = np.array([0., .93, -.3675]); c0 = np.array([204., 543., -88.]); ws = (P-c0)@ax; wr = np.linalg.norm(P-c0-ws[:, None]*ax, axis=1)
-    lh = (X > 120) & (Y > 440) & (Y < 560) & (Z > -140); d["handL"] = on(lh & (ws < -4), V(S.HAND_L))
+    lh = (X > 142) & (Y > 440) & (Y < 560) & (Z > -140); d["handL"] = on(lh & (ws < -4), V(S.HAND_L))
     pl = on((X > 120) & (Y > 505) & (Y < 600), V(S.PLATE)); band = np.where((X > 140) & (wr < 48) & (Y > 510) & (Y < 600), np.abs(ws-2.2)-11., 50.)
     watch = np.minimum(pl, band); d["watch"] = watch
     d["shin"] = np.minimum(on((X < -20) & (Y < 315) & (Y > 180), V(S.SHIN_R)), on((X > 20) & (Y < 315) & (Y > 180), V(S.SHIN_L)))

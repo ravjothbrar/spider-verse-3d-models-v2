@@ -46,10 +46,11 @@ def audit(path):
     _, lab = connected_components(coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), (len(U),) * 2), directed=False)
     comps = np.sort(np.bincount(lab[W[:, 0]]))[::-1]; comps = comps[comps > 0]
     a, b, cc = (U[W[:, i]].astype(float) for i in range(3))
+    N = np.concatenate([acc(p["attributes"]["NORMAL"]) for p in prims]); fn = np.cross(b - a, cc - a); fold = (fn * N[F].mean(1)).sum(1) < 0      # slivers folded against their normals (black specks)
     vol = float(np.einsum("ij,ij->i", a, np.cross(b, cc)).sum() / 6)
     transforms = [k for n in g["nodes"] for k in ("matrix", "rotation", "scale", "translation") if k in n]
     r = dict(name=name, tris=len(F), boundary=int((c == 1).sum()), nonmanifold=int((c > 2).sum()), flipped=int((dc > 1).sum()),
-             degenerate=degen, tangents=tan, min_y=round(float(U[:, 1].min()), 5), height=round(float(np.ptp(U[:, 1])), 3), volume=round(vol, 4),
+             degenerate=degen, folded=int(fold.sum()), folded_mm2=round(float(np.linalg.norm(fn[fold], axis=1).sum() / 2 * 1e6), 1), tangents=tan, min_y=round(float(U[:, 1].min()), 5), height=round(float(np.ptp(U[:, 1])), 3), volume=round(vol, 4),
              components=len(comps), comp_faces=comps[:6].tolist(), images=len(g.get("images", [])), node_transforms=transforms)
     fail = [k for k in ("boundary", "nonmanifold", "flipped", "degenerate") if r[k]]
     if not 80000 <= len(F) <= 90000: fail.append("tris")
