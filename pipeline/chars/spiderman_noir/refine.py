@@ -333,7 +333,6 @@ class Painter:
         R = .00125 + .00065 * g; dot = dot + (np.where(boot, 84, np.where(cloth, 120, 158)) - dot) * g; w = ss(.0003, -.0003, d - R) * (cloth | vest | legs | head | hatm) * ~s.under[f] * np.where(boot, ss(.050, .085, y), 1) * ~(hatm & ~tp & ~br & (h < -.045) & ((r_ > 1.18) | (s.n @ AX < -.3)))
         col[:] = base + (dot - base) * w; put(s.under[f], 9, .9, .5); put(boot, r=.46 - .06 * w); put(cloth | vest | legs & ~boot | head | hatm, r=.88)
         put(coll, 6, .8, .75); put(lin, 1, .95, 1); put(band, 7, .40, .2); put(belt, 15, .45); put(buck, 40, .42, .7); put(glove, 15, .48); put(sole, 11, .8)
-        k = np.nonzero(head & (z > .05) & (abs(x + .0002) < .004) & (abs(y - .985) < .003))[0]; A_ = np.column_stack([x[k], y[k], np.ones(len(k))]); hb = np.array([-.0002, .991, 1]) @ np.linalg.lstsq(A_, uv[k], rcond=None)[0]; web = (uv - hb).astype(np.float32); k = np.nonzero(head & (z > .03) & (abs(x + .0002) < .0012) & (y > .915) & (y < .985))[0]; w_ = np.polyfit(web[k, 1], web[k, 0], 1)[0]; c_, s_ = np.cos(np.arctan(w_)), np.sin(np.arctan(w_)); web = web @ np.float32([[c_, s_], [-s_, c_]]); print("web tilt", np.degrees(np.arctan(w_)).round(2), np.polyfit(web[k, 1], web[k, 0], 1).round(4)); web[~head] = 9      # mask coordinates from the bridge of the nose
         del uv, a, d, base, dot, g, R, w, ny, rad, lx, lz
         wl_ = (abs(s.n @ AX) < .6) & (h > -.075) & (h < -.005) & (r_ < 1.35) & (hatm | band); T = lambda a: np.stack([np.ones(len(a))] + [q(k * np.radians(a)) for k in range(1, 6) for q in (np.cos, np.sin)], 1)
         hp_, rp_, tp_ = hat(s.edge(s.border("band", "hat"))); up_ = hp_ > -.045; w_ = np.zeros(11)
@@ -363,17 +362,24 @@ class Painter:
                 if c.any(): inn[c] ^= qq[c, 0] < (B_[0] - A[0]) * (qq[c, 1] - A[1]) / (B_[1] - A[1]) + A[0]
             sd = np.where(inn, -D, D); hp = .031 - p[near, 2]; rr = .011; sl = np.minimum(np.maximum(sd + rr, hp + rr), 0) + np.hypot(np.maximum(sd + rr, 0), np.maximum(hp + rr, 0)) - rr   # rounded outer corner
             s1 = sl + .0011; lens[near] = np.maximum(lens[near], ss(.00025, -.00025, s1)); frame[near] = np.maximum(frame[near], np.maximum(ss(.0021, .0016, sd), ss(.0026, .0021, sl)))
-            rim_[near] = np.maximum(rim_[near], ss(.00055, .0002, abs(np.minimum(sd - .0021, sl - .0026))))      # outline strand the web ties into
+            ex = un(np.array([s.U[s.W[s.S.hit(*q)][0]] for q in ((270, -10, 1016), (270, -19, 1027))])) if sg < 0 else np.array([[Q[-1, 0], 1.012], [Q[-1, 0], 1.035]]); Qe = np.vstack([Q, ex]); L_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Qe, axis=0), axis=1))]; k = np.r_[True, np.diff(L_) > 1e-7]; tt = np.arange(0, L_[-1], .0003); Qe = np.stack([gaussian_filter1d(np.interp(tt, L_[k], Qe[k, c]), 14, mode="nearest") for c in (0, 1)], 1)
+            De, ie = cKDTree(Qe).query(qq); tg = np.gradient(Qe, axis=0)[ie]; dv = qq - Qe[ie]; end = (ie > 0) & (ie < len(Qe) - 1); s_ = np.sign(tg[:, 0] * dv[:, 1] - tg[:, 1] * dv[:, 0]); s_ *= 1 if np.median(s_[inn & (D > .004) & end]) < 0 else -1      # + = outside the lens
+            rim_[near] = np.maximum(rim_[near], ss(.00060, .00025, abs(De - .0032)) * (s_ > 0) * end); s.rimd = getattr(s, "rimd", np.full(N, 9.)); s.rimd[near] = np.minimum(s.rimd[near], De)      # outline strand the web ties into
             t_ = (qq[:, 0] - (.024 if sg > 0 else -.031)) * np.cos(.30) - (qq[:, 1] - .982) * np.sin(.30); k = ss(.0033, .0029, abs(t_)) + ss(.0010, .0006, abs(t_ - .0062)); col_l = 206 + 40 * k; put_ = lens[near] > 0; e_ = np.zeros(len(near)); e_[put_] = col_l[put_]; s.lc = getattr(s, "lc", np.zeros(N)); s.lc[near] = np.maximum(s.lc[near], e_)
         rim_ *= (lens < .01) * head; bridge = ss(.0024, .0019, abs(y - .9905 + 9 * (x + .004) ** 2)) * (abs(x + .004) < .014) * (z > .05) * fr; frame = np.maximum(frame, bridge)
         put(frame, 7, .3, 0); put(lens, s.lc, .38, 0); em += lens * s.lc / 255 * .30; k = lens > .02; s.n[k] = unit(np.stack([(x[k] + .003) / .056 * .8, 0 * x[k] - .05, .35 + (z[k] - .017) / .068], 1))
-        # --- web lines on the lower mask: radials from the nose bridge, arcs sagging toward it
-        rho, an = np.linalg.norm(web, axis=1), np.degrees(np.arctan2(web[:, 0], -web[:, 1])); rays = np.array([-116, -82, -50, -21, 0, 21, 50, 82, 116.]); wl = np.zeros(N); face = head & (frame + lens < .01)
-        for a_ in rays: wl = np.maximum(wl, ss(.00055, .0002, rho * abs(np.sin(np.radians(an - a_)))) * (abs(an - a_) < 60))      # radials run on to the mask edge
-        i = np.clip(np.searchsorted(rays, an) - 1, 0, len(rays) - 2); wd = np.radians(rays[i + 1] - rays[i]); fr_ = np.clip((an - rays[i]) / (rays[i + 1] - rays[i]), 0, 1); sag = 1 - 4 * fr_ * (1 - fr_) * np.minimum(.30 * wd, .2)
-        for rr in (.021, .036, .053, .072, .093, .116): wl = np.maximum(wl, ss(.00055, .0002, abs(rho - rr * sag)) * (abs(an) <= 116))
-        put(np.maximum(wl * face, rim_), 104, .8)
-        s.lc = s.nb0 = None; del q2, web, rho, an, wl, face, i, wd, fr_, sag, frame, bridge, h, th
+        # --- web: 16 even radials from between the lenses, straight cross-segments. Laid out on a plain cylinder round the head, so cloth folds
+        #     cannot bend it; each distance is divided by its slope along the surface, so every line keeps one width
+        ring = 16; stp = 2 * np.pi / ring; k = np.nonzero(head)[0]; P_ = p[k].astype(float); nn = unit(s.nv[k].astype(float))
+        def strands(P_):
+            u, v = np.arctan2(P_[:, 0] + .0002, P_[:, 2] + .006) * .072, P_[:, 1] - .991; rho, an = np.hypot(u, v), np.arctan2(u, -v); c = (an / stp + .5) % 1 - .5
+            fr_ = .5 - abs(c); return rho * np.sin(c * stp), rho * np.cos(fr_ * stp) / np.cos(stp / 2)      # distance to the nearest radial; radius at which a straight chord joins two radials
+        r0, a0 = strands(P_); g_ = [np.stack(q, 1) for q in zip(*[((r1 - r0) / 1e-6, (a1 - a0) / 1e-6) for r1, a1 in (strands(P_ + 1e-6 * e_) for e_ in np.eye(3))])]
+        sl_ = [np.clip(np.linalg.norm(G_ - nn * (G_ * nn).sum(1, keepdims=True), axis=1), .15, 4) for G_ in g_]; da = (a0 / .0175 + .5) % 1 * .0175 - .00875
+        da[a0 < .00875] = 9; wl = np.zeros(N); wl[k] = ss(.00060, .00025, np.minimum(abs(r0) / sl_[0], abs(da) / sl_[1])); face = head & (frame + lens < .01)
+        top_ = s.edge(s.border("head", "band") | s.border("head", "hat")); wl[k] = np.maximum(wl[k], ss(.00060, .00025, abs(cKDTree(top_).query(P_)[0] - .0009)) * (s.rimd[k] > .007)); wl[(s.rimd < .0032) & (rim_ < .5)] = 0; s.rimd = None      # strand along the upper mask edge closes the temples
+        put(np.maximum(wl * face, rim_), 140, .8)
+        s.lc = s.nb0 = None; del q2, wl, face, P_, nn, r0, a0, g_, sl_, da, frame, bridge, h, th
         # --- seams, piping, stitching
         cv = s.S.cv + s.S.cx; clothf = s.is_("coat") | s.is_("sleeve"); cf = lambda k: k[s.S.a] & k[s.S.b]; front = s.edge(s.border("coat sleeve", "lining")); d1, v1 = s.line(front, cloth, .03)
         put(ss(.0009, .0005, d1) * cloth, 92 - 58 * ss(.24, .19, y)); st = lambda d, c, u: ss(.00045, .00015, abs(d - c))

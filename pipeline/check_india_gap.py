@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Hand-to-waist clearance of indian_spiderman.glb. Usage: check_india_gap.py [glb] [min_mm=65]; exit 1 if either side is below.
 
+Measures the REST pose (output of refine.py). The shipped model is posed by chars/indian_spiderman/pose.py, which checks the 3D clearance itself.
+
 Horizontal (X) gap between body and arm in each 1 cm slice for y in [0.39, 0.72] (same definition as fix_indian_mesh.py),
 plus the true 3D hand/forearm-to-body distance. Arms are separated by connectivity: slicing off y > 0.72 leaves them loose."""
 import sys
