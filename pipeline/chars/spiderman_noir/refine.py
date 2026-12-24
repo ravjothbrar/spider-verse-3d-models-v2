@@ -121,12 +121,12 @@ SEEDS=dict(
  vest=[(0,0,850),(0,-50,800),(0,0,700),(0,-20,888),(0,-55,700),(0,10,670)],
  belt=[(0,0,636),(0,-50,636),(0,15,636)],
  buckle=[(0,-74,636),(0,-80,628),(0,-68,645)],
- legs=[(330,-120,300),(330,-115,280),(330,-125,270),(330,-122,320),(0,-30,600),(0,10,560),(0,-80,400),(0,-100,200),(0,-110,60),(0,120,60),(180,120,60),(180,-110,60),(0,35,440),(270,45,490),(0,12,490),(270,84,430),(270,84,370),(0,60,300),(0,80,230),(180,115,140),(180,-105,140),(0,-55,540),(0,-130,25),(0,130,25),(180,105,28),(180,-135,28),(0,-160,25),(0,130,32)],
+ legs=[(0,-122,21),(0,-114,22),(270,-36,20),(270,-60,26),(330,-120,300),(330,-115,280),(330,-125,270),(330,-122,320),(0,-30,600),(0,10,560),(0,-80,400),(0,-100,200),(0,-110,60),(0,120,60),(180,120,60),(180,-110,60),(0,35,440),(270,45,490),(0,12,490),(270,84,430),(270,84,370),(0,60,300),(0,80,230),(180,115,140),(180,-105,140),(0,-55,540),(0,-130,25),(0,130,25),(180,105,28),(180,-135,28),(0,-160,25),(0,130,32)],
  coat=[(0,70,700),(0,60,500),(0,150,250),(0,-100,700),(0,-140,400),(0,-200,200),(180,0,700),(180,0,400),(180,60,300),(180,-100,300),(180,0,900),(90,0,400),(270,0,400),(90,-60,450),(90,-50,330),(90,-70,250),(90,-48,430),(90,-50,560),(30,72,600),(90,-45,500),(90,-37,500),(90,-37,550),(90,-37,470),(90,-10,640),(0,110,890),(0,-105,780),(0,-105,700),(0,-107,640),(320,-70,760),(320,-80,840),(0,92,740),(0,95,680),(0,90,620),(90,20,900),(180,-110,890),(180,-125,893),(180,-112,875),(180,-118,878),(180,-120,868),(180,60,870),(180,-90,870),(180,60,800),(180,-60,800),(0,80,800),(270,-20,860),(180,90,760),(180,-90,760),(90,0,180),(180,140,250),(180,-160,250)],
  lining=[(330,28,340),(330,28,400),(330,28,300),(330,32,415),(0,64,290),(0,62,297),(0,65,280),(0,-10,300),(0,20,200),(0,-20,400),(0,10,350),(0,50,190),(0,-155,200),(0,48,330),(0,55,250),(0,57,300),(0,60,285),(0,64,262),(0,68,232),(0,66,212),(0,-82,750),(0,-80,700),(330,-50,700),(30,-95,760),(0,-82,590),(0,-102,480),(0,-118,420)],
- collar=[(0,-110,960),(0,-120,880),(0,80,980),(0,60,870),(180,-105,985),(180,-110,970),(270,-38,970),(270,-38,1000),(0,88,1005),(180,-96,990),(180,-93,1000),(180,-95,980),(60,20,1008),(180,0,980),(180,60,980),(180,-60,980),(90,0,960),(270,-60,960),(0,-80,900),(0,45,880),(0,90,985),(0,-155,874),(0,-165,872),(40,52,1000),(40,60,1020),(60,25,1013),(40,35,975),(40,45,995),(90,-40,1008),(90,-60,995),(90,-60,970),(90,-75,940),(90,-70,932),(320,-90,1000)],
+ collar=[(270,20,853),(270,36,833),(270,7,865),(0,-110,960),(0,-120,880),(0,80,980),(0,60,870),(180,-105,985),(180,-110,970),(270,-38,970),(270,-38,1000),(0,88,1005),(180,-96,990),(180,-93,1000),(180,-95,980),(60,20,1008),(180,0,980),(180,60,980),(180,-60,980),(90,0,960),(270,-60,960),(0,-80,900),(0,45,880),(0,90,985),(0,-155,874),(0,-165,872),(40,52,1000),(40,60,1020),(60,25,1013),(40,35,975),(40,45,995),(90,-40,1008),(90,-60,995),(90,-60,970),(90,-75,940),(90,-70,932),(320,-90,1000)],
  lens=[(0,-28,972),(0,25,972),(270,50,980),(90,-50,985),(0,-28,985,-25),(0,25,985,-25)],
- sole=[(0,-150,8),(0,-100,9),(0,-130,6),(0,120,10),(0,135,8),(180,105,8),(180,-135,8),(0,-190,10),(270,85,6),(270,110,7),(270,70,5),(90,15,8),(90,35,8),(90,-100,8),(90,-60,10)],
+ sole=[(270,-36,9),(270,-12,10),(270,-45,10),(270,0,12),(270,-60,10),(270,-85,10),(0,-150,8),(0,-100,9),(0,-130,6),(0,120,10),(0,135,8),(180,105,8),(180,-135,8),(0,-190,10),(270,85,6),(270,110,7),(270,70,5),(90,15,8),(90,35,8),(90,-100,8),(90,-60,10)],
  sleeve=[(0,170,700),(0,-180,585),(0,190,585),(0,-180,555),(0,190,555),(180,180,555),(180,-180,555),(90,-60,860),(90,-60,800),(90,-90,700),(0,170,650),(0,-160,650),(180,170,650),(180,-160,650),(270,-60,800),(270,-80,700),(0,140,840),(0,-135,820),(180,-150,840),(180,105,785),(180,120,795),(180,105,760),(180,98,800),(180,140,840),(0,140,870),(180,-138,870),(180,120,870)],
  glove=[(0,-180,500),(0,190,500),(180,190,490),(180,-180,490),(90,-40,490),(270,40,490)])
 
@@ -179,7 +179,10 @@ class Painter:
     def __init__(s, src):
         g = s.g = GLB(src); s.W = g.weld[g.F]; s.U = geometry(g.U.astype(float), s.W); g.set_positions(s.U)
         s.C = s.U[s.W].mean(1); s.regions(); s.fair(); g.set_positions(s.U); s.S = Seg(s.U, s.W); s.C = s.S.fc
-        s.cn = split_normals(s.U, s.W, thresholds(s.C)); s.unweld()
+        s.cn = split_normals(s.U, s.W, thresholds(s.C)); n = len(s.U); m = s.is_("legs") & (s.C[:, 1] < .075); vn = np.zeros((n, 3)); np.add.at(vn, s.W[m].ravel(), s.cn[m].reshape(-1, 3)); on = np.bincount(s.W[m].ravel(), minlength=n) > 0
+        E = s.S.fe[on[s.S.fe].all(1)]; A = sp.coo_matrix((np.ones(2 * len(E)), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), (n, n)).tocsr(); vn = unit(vn); v0 = vn.copy()
+        for _ in range(8): vn = unit(.5 * vn + .5 * unit(A @ vn))            # calm leather: no leftover relief in the shading
+        k = np.clip((.070 - s.U[:, 1]) / .015, 0, 1)[:, None]; vn = unit(vn * k + v0 * (1 - k)); s.cn[m] = vn[s.W[m]]; s.unweld()
 
     def fair(s, pairs=("band hat", "band head", "belt vest", "belt legs", "belt lining", "vest lining", "coat lining", "sleeve lining", "legs lining", "legs sole", "vest head", "coat collar", "vest collar")):
         """Draw every material boundary as a fair curve (max 3 mm), carry the surrounding surface along, then iron band, belt and buckle."""
@@ -188,7 +191,15 @@ class Painter:
         e = E[bd]; deg = np.bincount(e.ravel(), minlength=n); on = deg == 2; B = sp.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (n, n)).tocsr(); B = sp.diags(1 / np.maximum(deg, 1)) @ B
         for _ in range(140):                                                 # Taubin: removes the teeth without shrinking the curve
             for k in (.5, -.52): U = U + k * on[:, None] * (B @ U - U)
-        d = U - U0; m = np.linalg.norm(d, axis=1, keepdims=True); d *= np.minimum(1, .003 / np.maximum(m, 1e-9)); fix = deg > 0
+        so = s.is_("sole"); rows = [(s.border("legs", "sole"), 0), ((s.S.cx > .45) & so[s.S.a] & so[s.S.b] & (np.maximum(s.S.fn[s.S.a, 1], s.S.fn[s.S.b, 1]) > .5), 1)]; q = np.zeros(n, bool)      # welt: sole edges follow one smooth height curve along each foot
+        for sg in (-1, 1):
+            v = np.unique(s.W[so]); v = v[U0[v, 0] * sg > 0]; m = U0[v][:, [0, 2]].mean(0); ax = np.linalg.svd(U0[v][:, [0, 2]] - m, full_matrices=False)[2][0]
+            for w, k in rows:
+                e_ = E[w]; e_ = e_[U0[e_[:, 0], 0] * sg > 0]; vv = np.unique(e_); vv = vv[~q[vv]]; P_ = s.edge(w); P_ = P_[P_[:, 0] * sg > 0][::3]; a = (P_[:, [0, 2]] - m) @ ax; b = (U0[vv][:, [0, 2]] - m) @ ax; ok = np.ones(len(a), bool)
+                for _ in range(4): K = np.exp(-((b[:, None] - a[None, ok]) / .010) ** 2 / 2) + 1e-12; X_ = a[None, ok] - b[:, None]; S0, S1, S2 = K.sum(1), (K * X_).sum(1), (K * X_ * X_).sum(1); fit = ((S2[:, None] - S1[:, None] * X_) * K @ P_[ok, 1]) / np.maximum(S0 * S2 - S1 ** 2, 1e-20); o = np.argsort(b); r_ = abs(P_[:, 1] - np.interp(a, b[o], fit[o])); ok = r_ < max(.0015, 1.5 * np.median(r_))
+                near = abs(U0[vv, 1] - fit) < .006; vv, fit = vv[near], fit[near]; U[vv, 1] = fit; q[vv] = True
+        cap = np.where(q, .006, .003)[:, None]
+        d = U - U0; m = np.linalg.norm(d, axis=1, keepdims=True); d *= np.minimum(1, cap / np.maximum(m, 1e-9)); fix = (deg > 0) | q
         A = sp.coo_matrix((np.ones(2 * len(E)), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), (n, n)).tocsr(); A = sp.diags(1 / np.asarray(A.sum(1)).ravel()) @ A; D = d.copy()
         for _ in range(25): D = np.where(fix[:, None], d, .93 * (A @ D))
         U = U0 + D
@@ -197,12 +208,12 @@ class Painter:
             for _ in range(it): U[v] = (A @ U)[v]
         v = np.unique(s.W[s.is_("buckle") & (s.S.fn[:, 2] > -.3)]); y = U[v, 1]; hi, lo = np.percentile(y, 93), np.percentile(y, 7)      # square the buckle: level its top and bottom edges
         U[v, 1] = np.where(y > hi - .002, hi + .15 * (y - hi), np.where(y < lo + .002, lo + .15 * (y - lo), y))
-        lg = np.zeros(n, bool); lg[s.W[s.is_("legs")].ravel()] = True; o = np.zeros(n, bool); o[s.W[~s.is_("legs")].ravel()] = True; v = lg & ~o & (U[:, 1] > .020) & (U[:, 1] < .060); c = U0[E].mean(1); m = s.is_("legs"); q = (s.S.cv + s.S.cx > .4) & m[s.S.a] & m[s.S.b] & (c[:, 1] > .023) & (c[:, 1] < .052); v &= cKDTree(s.edge(q)).query(U0)[0] < .0055; s.vamp = [s.vamp_plane(sg) for sg in (-1, 1)]
+        lg = np.zeros(n, bool); lg[s.W[s.is_("legs")].ravel()] = True; o = np.zeros(n, bool); o[s.W[~s.is_("legs")].ravel()] = True; v = lg & ~o & (U[:, 1] > .020) & (U[:, 1] < .060); c = U0[E].mean(1); m = s.is_("legs"); q = (s.S.cv + s.S.cx > .3) & m[s.S.a] & m[s.S.b] & (c[:, 1] > .023) & (c[:, 1] < .052); v &= cKDTree(s.edge(q)).query(U0)[0] < .009; s.vamp = [s.vamp_plane(sg) for sg in (-1, 1)]
         for _ in range(400): U[v] = (A @ U)[v]
         free_ = v[s.W].any(1)                                               # the undercut step has to unfold, so it may turn past its old normal
         f0, a0, _ = fnv(U0, s.W); k = np.ones(n)                             # back off wherever a triangle would flip or collapse
         for _ in range(40):
-            f1, a1, _ = fnv(U0 + k[:, None] * (U - U0), s.W); bad = ((f1 * f0).sum(1) < .1) & (a0 > 1e-8) & ~free_ | (a1 < np.minimum(.15 * a0, 2e-8)); bad &= (k[s.W] > 0).any(1)
+            f1, a1, _ = fnv(U0 + k[:, None] * (U - U0), s.W); bad = ((f1 * f0).sum(1) < .1) & (a0 > 1e-8) & ~free_ | (a1 < np.where(free_, 1e-10, np.minimum(.15 * a0, 2e-8))); bad &= (k[s.W] > 0).any(1)
             if not bad.any(): break
             k[np.unique(s.W[bad])] *= .6; k[k < .05] = 0
         U = U0 + k[:, None] * (U - U0); print("guarded", int((k < 1).sum()), "left", int(bad.sum()))
@@ -291,7 +302,7 @@ class Painter:
             l = leg & np.where(y < .52, x > (.0 if sg > 0 else -9), False) & np.where(sg > 0, x > 0, x < 0) if sg > 0 else leg & ~((y < .52) & (x > 0)); q = l & (y < .5); c = tube(C, q, yy[2:24], .012)
             run(l, lambda q, c=c: np.interp(q, yy[2:24], c[:, 0]), lambda q, c=c: np.interp(q, yy[2:24], c[:, 1]), .04, 20 * sg)
         run(s.is_("vest"), k0(-.02), k0(-.03), .09, 0, False); run(s.is_("head"), k0(-.003), k0(.02), .05, 0)
-        H = s.is_("hat"); s.top = H & (h > -.02) & (n > .5); s.brim = H & (h < -.035) & (n > .3); s.under = H & (h < -.045) & (n <= .3) & (r > 1.25); wall = H & ~s.top & ~s.brim & ~s.under
+        H = s.is_("hat"); out = H & (h < .005) & ((abs(t) > 55) & (r > np.where(abs(t) < 65, 1.34, 1.22)) | (n < -.2)); s.top = H & ~out & (h > -.02) & (n > .5); s.brim = H & (h < -.035) & (n > .3); s.under = H & (h < -.045) & (n <= .3) & (r > 1.25); s.brim |= out & (n > 0); s.under = s.under & ~out | out & (n <= 0); wall = H & ~s.top & ~s.brim & ~s.under
         k = np.nonzero(wall)[0]; ex = unit(np.cross([0, 0, 1.], AX)); ez = np.cross(AX, ex); th = lambda p: hat(p)[2]
         def init(p, c): a, b = th(p), th(c); a = b + (a - b + 180) % 360 - 180; return np.stack([np.radians(a) * .05, hat(p)[0]], 1)
         uv[k] = flatten(U, s.W, k, init, th)
@@ -322,6 +333,7 @@ class Painter:
         R = .00125 + .00065 * g; dot = dot + (np.where(boot, 84, np.where(cloth, 120, 158)) - dot) * g; w = ss(.0003, -.0003, d - R) * (cloth | vest | legs | head | hatm) * ~s.under[f] * np.where(boot, ss(.050, .085, y), 1) * ~(hatm & ~tp & ~br & (h < -.045) & ((r_ > 1.18) | (s.n @ AX < -.3)))
         col[:] = base + (dot - base) * w; put(s.under[f], 9, .9, .5); put(boot, r=.46 - .06 * w); put(cloth | vest | legs & ~boot | head | hatm, r=.88)
         put(coll, 6, .8, .75); put(lin, 1, .95, 1); put(band, 7, .40, .2); put(belt, 15, .45); put(buck, 40, .42, .7); put(glove, 15, .48); put(sole, 11, .8)
+        k = np.nonzero(head & (z > .05) & (abs(x + .0002) < .004) & (abs(y - .985) < .003))[0]; A_ = np.column_stack([x[k], y[k], np.ones(len(k))]); hb = np.array([-.0002, .991, 1]) @ np.linalg.lstsq(A_, uv[k], rcond=None)[0]; web = (uv - hb).astype(np.float32); k = np.nonzero(head & (z > .03) & (abs(x + .0002) < .0012) & (y > .915) & (y < .985))[0]; w_ = np.polyfit(web[k, 1], web[k, 0], 1)[0]; c_, s_ = np.cos(np.arctan(w_)), np.sin(np.arctan(w_)); web = web @ np.float32([[c_, s_], [-s_, c_]]); print("web tilt", np.degrees(np.arctan(w_)).round(2), np.polyfit(web[k, 1], web[k, 0], 1).round(4)); web[~head] = 9      # mask coordinates from the bridge of the nose
         del uv, a, d, base, dot, g, R, w, ny, rad, lx, lz
         wl_ = (abs(s.n @ AX) < .6) & (h > -.075) & (h < -.005) & (r_ < 1.35) & (hatm | band); T = lambda a: np.stack([np.ones(len(a))] + [q(k * np.radians(a)) for k in range(1, 6) for q in (np.cos, np.sin)], 1)
         hp_, rp_, tp_ = hat(s.edge(s.border("band", "hat"))); up_ = hp_ > -.045; w_ = np.zeros(11)
@@ -334,7 +346,7 @@ class Painter:
         # --- satin band: smooth barrel normals fitted to the wall
         i = band & (abs(s.n @ AX) < .5); t = np.radians(th[i]); B = np.stack([np.ones(i.sum())] + [q(k * t) for k in range(1, 5) for q in (np.cos, np.sin)], 1); j = np.arange(0, i.sum(), 7); s.n[i] = unit(B @ np.linalg.lstsq(B[j], s.n[i][j], rcond=None)[0])
         # --- lenses: outline traced along the sculpted rim, in unrolled head coordinates
-        fr = head; un = lambda q: np.stack([np.arctan2(q[:, 0] + .003, q[:, 2] - .02) * .05, q[:, 1]], 1); E = s.S.fe; le = np.linalg.norm(s.U[E[:, 0]] - s.U[E[:, 1]], axis=1); G = sp.coo_matrix((le * np.where(s.S.cv + s.S.cx > .35, .08, 1), E.T), (len(s.U),) * 2).tocsr(); G = G + G.T; q2 = un(p); lens = np.zeros(N); frame = np.zeros(N); s.lens = []
+        fr = head; un = lambda q: np.stack([np.arctan2(q[:, 0] + .003, q[:, 2] - .02) * .05, q[:, 1]], 1); E = s.S.fe; le = np.linalg.norm(s.U[E[:, 0]] - s.U[E[:, 1]], axis=1); G = sp.coo_matrix((le * np.where(s.S.cv + s.S.cx > .35, .08, 1), E.T), (len(s.U),) * 2).tocsr(); G = G + G.T; q2 = un(p); lens = np.zeros(N); frame = np.zeros(N); rim_ = np.zeros(N); s.lens = []
         for sg, pk in ((-1, LENS_L), (1, LENS_R)):
             v = [s.W[s.S.hit(*q)][0] for q in pk]; path = []
             for a_, b_ in zip(v, v[1:]):
@@ -351,21 +363,17 @@ class Painter:
                 if c.any(): inn[c] ^= qq[c, 0] < (B_[0] - A[0]) * (qq[c, 1] - A[1]) / (B_[1] - A[1]) + A[0]
             sd = np.where(inn, -D, D); hp = .031 - p[near, 2]; rr = .011; sl = np.minimum(np.maximum(sd + rr, hp + rr), 0) + np.hypot(np.maximum(sd + rr, 0), np.maximum(hp + rr, 0)) - rr   # rounded outer corner
             s1 = sl + .0011; lens[near] = np.maximum(lens[near], ss(.00025, -.00025, s1)); frame[near] = np.maximum(frame[near], np.maximum(ss(.0021, .0016, sd), ss(.0026, .0021, sl)))
+            rim_[near] = np.maximum(rim_[near], ss(.00055, .0002, abs(np.minimum(sd - .0021, sl - .0026))))      # outline strand the web ties into
             t_ = (qq[:, 0] - (.024 if sg > 0 else -.031)) * np.cos(.30) - (qq[:, 1] - .982) * np.sin(.30); k = ss(.0033, .0029, abs(t_)) + ss(.0010, .0006, abs(t_ - .0062)); col_l = 206 + 40 * k; put_ = lens[near] > 0; e_ = np.zeros(len(near)); e_[put_] = col_l[put_]; s.lc = getattr(s, "lc", np.zeros(N)); s.lc[near] = np.maximum(s.lc[near], e_)
-        bridge = ss(.0024, .0019, abs(y - .9905 + 9 * (x + .004) ** 2)) * (abs(x + .004) < .014) * (z > .05) * fr; frame = np.maximum(frame, bridge)
+        rim_ *= (lens < .01) * head; bridge = ss(.0024, .0019, abs(y - .9905 + 9 * (x + .004) ** 2)) * (abs(x + .004) < .014) * (z > .05) * fr; frame = np.maximum(frame, bridge)
         put(frame, 7, .3, 0); put(lens, s.lc, .38, 0); em += lens * s.lc / 255 * .30; k = lens > .02; s.n[k] = unit(np.stack([(x[k] + .003) / .056 * .8, 0 * x[k] - .05, .35 + (z[k] - .017) / .068], 1))
         # --- web lines on the lower mask: radials from the nose bridge, arcs sagging toward it
-        hub = np.array([-.0002, .991]); W_ = q2 - hub; rho, an = np.linalg.norm(W_, axis=1), np.degrees(np.arctan2(W_[:, 0], -W_[:, 1])); rays = np.array([-112, -78, -47, -19, 0, 19, 47, 78, 112.]); wl = np.zeros(N); face = head & (frame + lens < .01) & (abs(an) < 112)
-        rr_ = np.array([.021, .036, .053, .072, .093]); hd = np.nonzero(head & (z > -.03))[0][::3]; tr_ = cKDTree(q2[hd]); nodes = hub + rr_[:, None, None] * np.stack([np.sin(np.radians(rays)), -np.cos(np.radians(rays))], 1)[None]
-        dn, jn = tr_.query(nodes.reshape(-1, 2)); free = ((dn < .002) & ((frame + lens)[hd[jn]] < .01)).reshape(len(rr_), -1); seg_ = free[:, 1:] & free[:, :-1]; seg_ &= seg_[:, ::-1]; seg_[4, [0, 1, 2, 5, 6, 7]] = False             # an arc is drawn only between two free nodes
-        i = np.clip(np.searchsorted(rays, an) - 1, 0, len(rays) - 2); wd = np.radians(rays[i + 1] - rays[i]); fr_ = np.clip((an - rays[i]) / (rays[i + 1] - rays[i]), 0, 1); sag = 1 - 4 * fr_ * (1 - fr_) * np.minimum(.30 * wd, .2); face = head & (frame + lens < .01) & (abs(an) < 113)
-        for c_, a_ in enumerate(rays):
-            on_ = np.nonzero(seg_[:, max(c_ - 1, 0)] | seg_[:, min(c_, seg_.shape[1] - 1)])[0]; r0 = 0 if abs(a_) < 20 else rr_[on_[0]] if len(on_) else 9
-            wl = np.maximum(wl, ss(.00055, .0002, rho * abs(np.sin(np.radians(an - a_)))) * (abs(an - a_) < 60) * (rho > r0 - .0004) * ((abs(a_) < 20) | (rho < (rr_[on_[-1]] if len(on_) else 0) + .0004)))
-        for k, rr in enumerate(rr_): wl = np.maximum(wl, ss(.00055, .0002, abs(rho - rr * sag)) * seg_[k][i])
-        print("web nodes", free.astype(int).tolist())
-        put(wl * face, 104, .8)
-        s.lc = s.nb0 = None; del q2, W_, rho, an, wl, face, i, wd, fr_, sag, frame, bridge, h, th
+        rho, an = np.linalg.norm(web, axis=1), np.degrees(np.arctan2(web[:, 0], -web[:, 1])); rays = np.array([-116, -82, -50, -21, 0, 21, 50, 82, 116.]); wl = np.zeros(N); face = head & (frame + lens < .01)
+        for a_ in rays: wl = np.maximum(wl, ss(.00055, .0002, rho * abs(np.sin(np.radians(an - a_)))) * (abs(an - a_) < 60))      # radials run on to the mask edge
+        i = np.clip(np.searchsorted(rays, an) - 1, 0, len(rays) - 2); wd = np.radians(rays[i + 1] - rays[i]); fr_ = np.clip((an - rays[i]) / (rays[i + 1] - rays[i]), 0, 1); sag = 1 - 4 * fr_ * (1 - fr_) * np.minimum(.30 * wd, .2)
+        for rr in (.021, .036, .053, .072, .093, .116): wl = np.maximum(wl, ss(.00055, .0002, abs(rho - rr * sag)) * (abs(an) <= 116))
+        put(np.maximum(wl * face, rim_), 104, .8)
+        s.lc = s.nb0 = None; del q2, web, rho, an, wl, face, i, wd, fr_, sag, frame, bridge, h, th
         # --- seams, piping, stitching
         cv = s.S.cv + s.S.cx; clothf = s.is_("coat") | s.is_("sleeve"); cf = lambda k: k[s.S.a] & k[s.S.b]; front = s.edge(s.border("coat sleeve", "lining")); d1, v1 = s.line(front, cloth, .03)
         put(ss(.0009, .0005, d1) * cloth, 92 - 58 * ss(.24, .19, y)); st = lambda d, c, u: ss(.00045, .00015, abs(d - c))
@@ -402,8 +410,6 @@ class Painter:
         for sg, xo in ((-1, lambda q: -.0885 + .016 * ss(.47, .6, q)), (1, lambda q: .050 - .01 * ss(.5, .6, q))):
             q = tr & (s.n[:, 2] > .0) & ((x < -.022) if sg < 0 else (x > .012)) & (z > -.02); dx, dy = sg * (xo(y) - x), y - .431; rr = .014; sd = -(np.minimum(np.maximum(rr - dx, rr - dy), 0) + np.hypot(np.maximum(rr - dx, 0), np.maximum(rr - dy, 0)) - rr); g_ = np.where((dx < dy)[:, None], -sg * X, Y); seam(q & (y < .60), sd, g_, light=60)
         bt = y - boot_y; q = legs & (abs(bt) < .01); put(q * ss(.0010, .0005, abs(bt)), 6); put(q * ss(.0008, .0004, abs(bt + .0018)), 78); put(q * st(bt, -.0052, 0), 34); bump(Y, np.where(q, groove(abs(bt), .002) * np.sign(bt) * .8, 0))
-        for (nn_, a__), sg in zip(s.vamp, (-1, 1)):                          # one unbroken vamp seam per boot
-            dv = (p - a__.astype(np.float32)) @ nn_.astype(np.float32); q = legs & (x * sg > 0) & (y < .062) & (abs(dv) < .006); put(q * ss(.0010, .0005, abs(dv)), 4); bump(np.broadcast_to(nn_.astype(np.float32), p.shape), np.where(q, groove(abs(dv), .0016) * np.sign(dv) * .6, 0))
         # --- buckle: bevelled dark frame, recessed plate, prong; belt eyelets and keeper
         yb = y - .035 * (x + .02); bx, by = x + .0742, yb - .6382; box = lambda a_, b_, r_: np.hypot(np.maximum(abs(bx) - a_ + r_, 0), np.maximum(abs(by) - b_ + r_, 0)) + np.minimum(np.maximum(abs(bx) - a_ + r_, abs(by) - b_ + r_), 0) - r_
         sd = box(.0066, .0106, .0018); q = buck & (s.n[:, 2] > .3); put(q * ss(.0002, -.0002, sd), 9, .6, .2); put(q * ss(.0006, .0002, abs(sd)), 84, .35, .7); pr = q & (sd < 0); put(pr * ss(.0014, .0010, abs(by)) , 70, .35, .7)
